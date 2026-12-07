@@ -11,7 +11,7 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * The two arm shapes the mod ships, described once instead of twice.
+ * The limb shapes the mod ships, described once instead of twice.
  *
  * <p>The authored {@code arm_left.json} and {@code arm_right.json} differed in exactly four places - the
  * id, the connector suffix, the vanilla part name, and every pin flipped to its mate - which is the kind
@@ -34,8 +34,31 @@ public final class BuiltInShapes {
     private BuiltInShapes() {
     }
 
+    /** The middle slice of a hand: one {@code C} cell, which is where both wrist connectors sit. */
+    private static final List<String> HAND_SIDE = List.of(".#.", "###", "###");
+
+    private static final List<String> HAND_CORE = List.of(".C.", "###", ".##");
+
     public static List<LimbShape> all() {
-        return List.of(arm(true), arm(false));
+        return List.of(arm(true), arm(false), hand(true), hand(false));
+    }
+
+    /**
+     * The hand LimDN authored for the observation pass, now on the same footing as the arms: authored once,
+     * mirrored by code. {@code forbidden_orientations} is carried over verbatim - the two orientations that
+     * put the palm through the forearm are a fact about the geometry, not about which side it is on.
+     */
+    public static LimbShape hand(boolean left) {
+        String side = left ? "l" : "r";
+        PinKind outer = left ? PinKind.FEMALE : PinKind.MALE;
+        List<List<String>> layers = List.of(HAND_SIDE, HAND_CORE);
+        return LimbShape.of("corpunk:hand_" + (left ? "left" : "right"),
+                ShapeParser.fromLayers(layers), new Voxel(1, 2, 1), List.of(
+                        new ConnectorCell("wrist_" + side, new Voxel(1, 2, 1), new Voxel(0, 1, 0),
+                                BusKind.STRUCTURE, outer, GAUGE, 1, ARM_TAGS),
+                        new ConnectorCell("hand_" + side + "_nerve", new Voxel(1, 2, 1), new Voxel(0, 1, 0),
+                                BusKind.NERVE, outer, GAUGE, 2, ARM_TAGS)),
+                8, Set.of(3, 7));
     }
 
     /**

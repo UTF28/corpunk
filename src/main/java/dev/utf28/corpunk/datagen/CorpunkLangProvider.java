@@ -179,6 +179,7 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
 
     private static Map<String, String[]> fixed() {
         Map<String, String[]> out = new LinkedHashMap<>();
+        out.put("itemGroup.corpunk", row("尸体改造", "Corpunk"));
         out.put("item.corpunk.specimen_bag", row("标本袋", "Specimen Bag"));
         out.put("item.corpunk.specimen_bag.grid", row("内腔 %sx%sx%s", "Cavity %sx%sx%s"));
         out.put("item.corpunk.specimen_bag.contents", row("已拼装 %s 件 · 待处理 %s 件", "%s placed - %s unplaced"));

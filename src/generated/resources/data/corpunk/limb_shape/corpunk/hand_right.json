@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:hand_right",
+  "voxels_per_block": 8,
+  "anchor": [1, 2, 1],
+  "layers": [
+    [
+      ".#.",
+      "###",
+      "###"
+    ],
+    [
+      ".C.",
+      "###",
+      ".##"
+    ]
+  ],
+  "connectors": [
+    {
+      "id": "hand_r_nerve",
+      "cell": [1, 2, 1],
+      "normal": [0, 1, 0],
+      "bus": "nerve",
+      "pin": "male",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:arm_bus"]
+    },
+    {
+      "id": "wrist_r",
+      "cell": [1, 2, 1],
+      "normal": [0, 1, 0],
+      "bus": "structure",
+      "pin": "male",
+      "gauge": "corpunk:standard-8",
+      "channels": 1,
+      "tags": ["corpunk:arm_bus"]
+    }
+  ],
+  "forbidden_orientations": [3, 7],
+  "derived_from": {
+      "tool": "datagen"
+  }
+}

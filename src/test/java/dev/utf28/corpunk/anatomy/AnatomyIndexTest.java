@@ -110,7 +110,9 @@ class AnatomyIndexTest {
     @Test
     void theShippedDataLoadsCleanly() {
         assertEquals(2, CorpunkDataRegistry.anatomyCount(), String.join(" ", CorpunkDataRegistry.anatomies().keySet()));
-        assertEquals(2, CorpunkDataRegistry.shapeCount());
+        assertEquals(4, CorpunkDataRegistry.shapeCount(),
+                () -> "the shipped shapes are two arms plus two hands: "
+                        + String.join(" ", CorpunkDataRegistry.shapes().keySet()));
         assertTrue(CorpunkDataRegistry.issues().isEmpty(),
                 "a pack author should not have to guess which warnings are theirs: "
                         + CorpunkDataRegistry.issues());

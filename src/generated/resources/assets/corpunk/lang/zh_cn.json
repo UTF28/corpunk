@@ -32,5 +32,6 @@
   "item.corpunk.specimen_bag": "标本袋",
   "item.corpunk.specimen_bag.contents": "已拼装 %s 件 · 待处理 %s 件",
   "item.corpunk.specimen_bag.corrupt": "无法读取的体积数据",
-  "item.corpunk.specimen_bag.grid": "内腔 %sx%sx%s"
+  "item.corpunk.specimen_bag.grid": "内腔 %sx%sx%s",
+  "itemGroup.corpunk": "尸体改造"
 }

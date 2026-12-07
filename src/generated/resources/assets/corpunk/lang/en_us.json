@@ -32,5 +32,6 @@
   "item.corpunk.specimen_bag": "Specimen Bag",
   "item.corpunk.specimen_bag.contents": "%s placed - %s unplaced",
   "item.corpunk.specimen_bag.corrupt": "Unreadable volume data",
-  "item.corpunk.specimen_bag.grid": "Cavity %sx%sx%s"
+  "item.corpunk.specimen_bag.grid": "Cavity %sx%sx%s",
+  "itemGroup.corpunk": "Corpunk"
 }

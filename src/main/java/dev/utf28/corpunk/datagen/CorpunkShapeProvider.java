@@ -45,8 +45,16 @@ final class CorpunkShapeProvider extends CorpunkDataProvider {
         return write(cache, out);
     }
 
-    /** The two arms are the zombie's own, which is the body plan M1 ships and identifies against. */
+    /**
+     * The arms are the zombie's own bones, which is the body plan M1 ships and identifies against. The hands
+     * are authored layer maps with no bone behind them, so they name no entity and no part: {@code
+     * derived_from.part} is what a later bake diffs against, and writing "left_arm" on a hand file would
+     * blame the wrong bone for the shape of a palm.
+     */
     private static BakeProvenance provenance(String id) {
+        if (!id.contains("arm")) {
+            return new BakeProvenance(null, null, null, TOOL);
+        }
         boolean right = id.endsWith("right");
         return new BakeProvenance("minecraft:zombie", right ? "right_arm" : "left_arm", null, TOOL);
     }
