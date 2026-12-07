@@ -32,9 +32,10 @@ jobs:
 
       - name: Guard - no APIs that do not exist on 1.20.1
         run: |
-          if grep -rnE 'IEntityWithComplexSpawn|wasDeath\(\)|isOriginal\(\)|PayloadRegistrar|RegisterPayloadHandlerEvent|data_component|DataComponentType|IModelTransformer' src/main/java; then
+          if grep -rnE 'IEntityWithComplexSpawn|wasDeath\(\)|isOriginal\(\)|PayloadRegistrar|RegisterPayloadHandlerEvent|data_component|DataComponentType|IModelTransformer|TooltipContext' src/main/java; then
             echo "::error::Those APIs are 1.20.4+/NeoForge. On 1.20.1 use IEntityAdditionalSpawnData,"
-            echo "PlayerEvent.Clone#isWasDeath(), SimpleChannel, and NBT instead. See docs/dev/接口契约.md."
+            echo "PlayerEvent.Clone#isWasDeath(), SimpleChannel, NBT, and appendHoverText(.., Level, ..) instead."
+            echo "See docs/dev/接口契约.md."
             exit 1
           fi
 

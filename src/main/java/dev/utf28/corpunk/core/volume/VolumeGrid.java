@@ -3,6 +3,7 @@ package dev.utf28.corpunk.core.volume;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.BitSet;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -238,8 +239,13 @@ public final class VolumeGrid {
         return placements.containsKey(key);
     }
 
+    /**
+     * An unmodifiable <b>view</b>, deliberately not a copy: {@code Map.copyOf} rehashes and hands the
+     * caller an order that depends on the uuid strings, which would make the saved {@code Slots} list,
+     * the GUI enumeration and every snapshot differ from the order the limbs were placed in.
+     */
     public Map<String, Placement> placements() {
-        return Map.copyOf(placements);
+        return Collections.unmodifiableMap(placements);
     }
 
     public List<String> placementKeys() {

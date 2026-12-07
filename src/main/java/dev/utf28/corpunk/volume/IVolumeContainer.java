@@ -7,6 +7,7 @@ import dev.utf28.corpunk.core.volume.PlacementCheck;
 import dev.utf28.corpunk.core.volume.Placement;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import dev.utf28.corpunk.core.volume.Voxel;
+import net.minecraftforge.common.capabilities.AutoRegisterCapability;
 
 import java.util.List;
 import java.util.Map;
@@ -18,7 +19,13 @@ import java.util.Map;
  *
  * <p>Implementations are server-authoritative. The client keeps a mirror it may paint from, but a
  * mutation on the mirror is only a prediction until the server's snapshot comes back.
+ *
+ * <p>{@code @AutoRegisterCapability} is the 1.20.1 way to declare the capability without a
+ * {@code RegisterCapabilitiesEvent} handler; FML scans the annotation at mod-load time and names the
+ * capability after this type. It must sit on the interface, because {@code CapabilityManager} keys on
+ * the annotated type, and adding it changes no signature, so it is not a contract change.
  */
+@AutoRegisterCapability
 public interface IVolumeContainer {
 
     VolumeGrid grid();
@@ -41,6 +48,12 @@ public interface IVolumeContainer {
     /** Returns false, rather than throwing, when the edit is not allowed. */
     boolean place(LimbInstance limb, Voxel origin, Orientation orientation);
 
+    /**
+     * One quarter turn about one grid axis, in place.
+     *
+     * @param direction the {@code RotationAxis} ordinal (0=X, 1=Y, 2=Z); the origin is kept, so a
+     *                  limb that would leave the grid after turning is refused rather than slid
+     */
     boolean rotate(String key, int direction);
 
     boolean move(String key, Voxel origin, Orientation orientation);
