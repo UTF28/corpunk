@@ -6,6 +6,7 @@ import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.limb.Origin;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
+import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -17,6 +18,8 @@ import java.util.UUID;
 
 import static dev.utf28.corpunk.util.NbtAssert.assertSameDocument;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -25,6 +28,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * that a unit test can prove. Note the field-by-field comparison: {@link LimbInstance#equals} is
  * identity by uuid on purpose (two limbs in a grid must not collapse into one), so it cannot assert
  * that a restore kept the payload.
+ *
+ * <p>The item-stack envelope is tested here too, for the same reason the bridge lives here: it is the
+ * limb's storage contract, and {@code LimbItem} - an {@code Item} subclass - cannot be touched from a
+ * plain unit run.
  */
 class LimbNbtTest {
 
@@ -158,5 +165,60 @@ class LimbNbtTest {
         NbtJsonBridge.BridgeException e = assertThrows(NbtJsonBridge.BridgeException.class,
                 () -> LimbNbt.fromList(list, "/Loose"));
         assertEquals("/Loose/1/T", e.pointer());
+    }
+
+    /**
+     * The stack envelope, which is a second wire-format name: {@code corpunk_limb} is what a specimen bag,
+     * a save file and {@code /give} all agree on (数据格式 §3.3). It lives on {@link LimbNbt} rather than on
+     * {@code LimbItem} so this is testable at all - initializing an {@code Item} subclass drags in the
+     * registry stack, which no plain unit run bootstraps.
+     */
+    @Test
+    void theStackEnvelopeCarriesTheLimbUnchanged() {
+        LimbInstance original = arm(0.72);
+        CompoundTag tag = LimbNbt.wrap(original);
+
+        assertEquals("corpunk_limb", LimbNbt.TAG_KEY);
+        assertEquals(1, tag.getAllKeys().size(), "nothing else on the stack belongs to us");
+        LimbInstance read = LimbNbt.unwrap(tag);
+        assertNotNull(read);
+        assertSameLimb(original, read);
+    }
+
+    /** An untagged {@code /give}, an item from an older build, a specimen bag: all read as "no limb". */
+    @Test
+    void theAbsenceOfALimbIsNotAnError() {
+        assertNull(LimbNbt.unwrap(null));
+        assertNull(LimbNbt.unwrap(new CompoundTag()));
+
+        CompoundTag wrongType = new CompoundTag();
+        wrongType.put(LimbNbt.TAG_KEY, StringTag.valueOf("I am not a limb"));
+        assertNull(LimbNbt.unwrap(wrongType));
+    }
+
+    /**
+     * Why {@link LimbNbt#unwrap} swallows what {@link LimbNbt#fromNbt} reports as a pointer-bearing
+     * error: the tooltip is built client-side on every hover, and an operator's half-typed
+     * {@code /give @s corpunk:limb{corpunk_limb:{T:"corpunk:left_arm"}}} must read as a corrupt item
+     * rather than take the render loop down.
+     */
+    @Test
+    void aHalfWrittenLimbIsRejectedQuietly() {
+        CompoundTag partial = new CompoundTag();
+        partial.putString(LimbNbt.KEY_LIMB, "corpunk:left_arm");
+        assertNull(LimbNbt.unwrap(envelope(partial)), "a limb without a uuid must not read as a limb");
+
+        CompoundTag brokenUuid = new CompoundTag();
+        brokenUuid.putString(LimbNbt.KEY_ID, "not-a-uuid");
+        brokenUuid.putString(LimbNbt.KEY_LIMB, "corpunk:left_arm");
+        brokenUuid.put(LimbNbt.KEY_ATTRIBUTES, new CompoundTag());
+        brokenUuid.put(LimbNbt.KEY_TAGS, new ListTag());
+        assertNull(LimbNbt.unwrap(envelope(brokenUuid)));
+    }
+
+    private static CompoundTag envelope(CompoundTag limb) {
+        CompoundTag root = new CompoundTag();
+        root.put(LimbNbt.TAG_KEY, limb);
+        return root;
     }
 }

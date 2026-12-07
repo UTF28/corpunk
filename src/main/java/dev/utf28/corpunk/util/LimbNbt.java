@@ -9,6 +9,7 @@ import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
 import net.minecraft.nbt.Tag;
 
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
@@ -32,6 +33,14 @@ import java.util.UUID;
  * a limb forged by {@code /corpunk give} legitimately has.
  */
 public final class LimbNbt {
+
+    /**
+     * The key a limb hides under on an item stack, matching {@code corpunk_volume} on a specimen bag
+     * (数据格式 §3.3). Owned here rather than by {@code LimbItem} because it is wire format: renaming it
+     * is a save migration, and the tests that pin it must run in a plain JVM, which touching an
+     * {@code Item} subclass does not.
+     */
+    public static final String TAG_KEY = "corpunk_limb";
 
     public static final String KEY_ID = "U";
     public static final String KEY_LIMB = "T";
@@ -76,6 +85,28 @@ public final class LimbNbt {
 
     public static CompoundTag toNbt(LimbInstance limb) {
         return toNbt(limb, new CompoundTag());
+    }
+
+    /** The stack-tag envelope: {@code {corpunk_limb:{...}}}. Nothing else on the stack belongs to us. */
+    public static CompoundTag wrap(LimbInstance limb) {
+        CompoundTag root = new CompoundTag();
+        root.put(TAG_KEY, toNbt(limb));
+        return root;
+    }
+
+    /**
+     * The read side of {@link #wrap}: {@code null} for a stack that carries no limb, or one this build
+     * cannot parse. Callers render what comes back, and a hover runs client-side every frame the cursor
+     * rests on the slot - so an operator's typo in {@code /give @s corpunk:limb{corpunk_limb:{...}}} has
+     * to read as "no limb" rather than as a crash in the mod.
+     */
+    public static LimbInstance unwrap(@Nullable CompoundTag tag) {
+        if (tag == null || !(tag.get(TAG_KEY) instanceof CompoundTag limb)) return null;
+        try {
+            return fromNbt(limb, TAG_KEY);
+        } catch (NbtJsonBridge.BridgeException | IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /** Writes into {@code into} so a caller can add placement fields to the same compound. */

@@ -1,0 +1,34 @@
+{
+  "item.corpunk.specimen_bag": "Specimen Bag",
+  "item.corpunk.specimen_bag.grid": "Cavity %sx%sx%s",
+  "item.corpunk.specimen_bag.contents": "%s placed - %s unplaced",
+  "item.corpunk.specimen_bag.corrupt": "Unreadable volume data",
+
+  "item.corpunk.limb": "Empty Specimen",
+  "item.corpunk.limb.empty": "This item carries no limb yet",
+  "item.corpunk.limb.corrupt": "Limb data is corrupt and cannot be read",
+  "item.corpunk.limb.head": "Head",
+  "item.corpunk.limb.torso": "Torso",
+  "item.corpunk.limb.left_arm": "Left Arm",
+  "item.corpunk.limb.right_arm": "Right Arm",
+  "item.corpunk.limb.left_leg": "Left Leg",
+  "item.corpunk.limb.right_leg": "Right Leg",
+  "item.corpunk.limb.front_left_leg": "Front Left Leg",
+  "item.corpunk.limb.front_right_leg": "Front Right Leg",
+  "item.corpunk.limb.back_left_leg": "Hind Left Leg",
+  "item.corpunk.limb.back_right_leg": "Hind Right Leg",
+
+  "corpunk.tooltip.origin": "From: %s",
+  "corpunk.tooltip.vitality": "Vitality %s %s",
+  "corpunk.tooltip.quality": "Quality %s",
+  "corpunk.tooltip.shape": "Shape: %s",
+  "corpunk.attribute.mass": "Mass %s",
+  "corpunk.attribute.nerve_density": "Nerve density %s",
+  "corpunk.attribute.vessel_caliber": "Vessel caliber %s",
+  "corpunk.attribute.mana_conduit": "Mana conduit %s",
+
+  "corpunk.stage.fresh": "Fresh",
+  "corpunk.stage.wilting": "Wilting",
+  "corpunk.stage.spoiled": "Spoiled",
+  "corpunk.stage.desiccated": "Desiccated"
+}
