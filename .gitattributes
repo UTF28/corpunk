@@ -3,3 +3,17 @@
 # are changed when only line endings change.
 src/generated/**/.cache/cache text eol=lf
 src/generated/**/*.json text eol=lf
+
+# Line endings are decided by the repository, not by each clone's core.autocrlf.
+# A teammate with autocrlf=true otherwise turns every file they touch into a
+# whole-file diff, which is what happened to core/volume/VolumeGrid.java.
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.jar binary
+*.class binary
+*.zip binary
+*.png binary
+*.gif binary
+*.ogg binary
+*.wav binary
