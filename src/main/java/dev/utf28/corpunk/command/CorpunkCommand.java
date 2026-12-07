@@ -1,22 +1,33 @@
 package dev.utf28.corpunk.command;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import dev.utf28.corpunk.CP;
 import dev.utf28.corpunk.anatomy.AnatomyDump;
 import dev.utf28.corpunk.anatomy.AnatomyIndex;
 import dev.utf28.corpunk.anatomy.EntityAnatomyProbe;
 import dev.utf28.corpunk.anatomy.LimbInstanceFactory;
+import dev.utf28.corpunk.client.render.ShapeBaker;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.limb.Origin;
+import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.data.CorpunkDataRegistry;
 import dev.utf28.corpunk.data.ValidationIssue;
 import dev.utf28.corpunk.item.LimbItem;
+import dev.utf28.corpunk.shape.BakeOutcome;
+import dev.utf28.corpunk.shape.ShapeDumpWriter;
+import dev.utf28.corpunk.shape.ShapeProvider;
+import dev.utf28.corpunk.shape.ShapeProviders;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -25,23 +36,35 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.storage.LevelResource;
 
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
 
 /**
  * Operator-facing readouts. Every subcommand prints what the server decided and on what evidence, because
  * the debug path for a wrong harvest is "which rule fired", not "which file is broken".
  *
- * <p>M1-B3 ships {@code anatomy}, {@code limb give} and {@code debug data}; {@code identify},
- * {@code shape bake}, {@code give_bag} and {@code selftest} join from B4, A4's follow-up and E3.
- * {@code limb give} exists so B3's in-game check runs against the loaded datapack instead of a hand-typed
- * {@code /give} blob.
+ * <p>M1-B3 ships {@code anatomy}, {@code limb give} and {@code debug data}; M1-B4 adds {@code shape list}
+ * and {@code shape bake}. {@code identify}, {@code give_bag} and {@code selftest} join from A4's follow-up
+ * and E3. {@code limb give} exists so B3's in-game check runs against the loaded datapack instead of a
+ * hand-typed {@code /give} blob.
  */
 public final class CorpunkCommand {
 
     /** Data problems are operator material; so is a 200-entry table, hence the cap. */
     private static final int LINE_LIMIT = 80;
+
+    /** Sources {@code shape bake} accepts, spelled against {@link BakeOutcome} so the two cannot drift. */
+    private static final List<String> BAKE_SOURCES =
+            List.of(BakeOutcome.VIA_COLLISION, BakeOutcome.VIA_MODEL);
+
+    private static final SimpleCommandExceptionType BAD_ROTATION = new SimpleCommandExceptionType(
+            Component.literal("rot needs three comma-separated degrees, e.g. rot \"20,0,-10\""));
 
     private CorpunkCommand() {
     }
@@ -50,6 +73,7 @@ public final class CorpunkCommand {
         dispatcher.register(Commands.literal("corpunk").requires(source -> source.hasPermission(2))
                 .then(anatomyBranch())
                 .then(limbBranch())
+                .then(shapeBranch())
                 .then(Commands.literal("debug")
                         .then(Commands.literal("data").executes(CorpunkCommand::debugData))));
     }
@@ -70,7 +94,7 @@ public final class CorpunkCommand {
         return Commands.literal("limb").then(Commands.literal("give")
                 .then(Commands.argument("target", EntityArgument.player())
                         .executes(CorpunkCommand::needLimbId)
-                        .then(Commands.argument("limb", StringArgumentType.word())
+                        .then(Commands.argument("limb", StringArgumentType.string())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider
                                         .suggest(limbNames(), builder))
                                 .executes(ctx -> giveLimb(ctx, "unknown"))
@@ -78,6 +102,229 @@ public final class CorpunkCommand {
                                         .then(Commands.argument("entity_type", StringArgumentType.word())
                                                 .executes(ctx -> giveLimb(ctx,
                                                         StringArgumentType.getString(ctx, "entity_type"))))))));
+    }
+
+    /**
+     * {@code /corpunk shape list} and
+     * {@code shape bake <target> <limb> [via <source>] [rot "<x,y,z>"] [write <overwrite>]}.
+     *
+     * <p>The optional tail is repeated at every depth rather than chained once: brigadier is a tree, so a
+     * node reachable only through {@code via} would make {@code shape bake <mob> <limb> write true}
+     * untypeable. Each prefix also executes, so an incomplete command explains itself.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> shapeBranch() {
+        return Commands.literal("shape")
+                .then(Commands.literal("list").executes(CorpunkCommand::listShapes))
+                .then(Commands.literal("bake").then(Commands.argument("target", EntityArgument.entity())
+                        .executes(CorpunkCommand::explainBake)
+                        .then(Commands.argument("limb", StringArgumentType.string())
+                                .suggests(CorpunkCommand::suggestBakeable)
+                                .executes(CorpunkCommand::explainBake)
+                                .then(Commands.literal("via").then(Commands.argument("source",
+                                        StringArgumentType.word())
+                                        .suggests((ctx, builder) -> SharedSuggestionProvider
+                                                .suggest(BAKE_SOURCES, builder))
+                                        .executes(CorpunkCommand::explainBake)
+                                        .then(rotTail())
+                                        .then(writeTail())))
+                                .then(rotTail())
+                                .then(writeTail()))));
+    }
+
+    /** Degrees applied to the part before its cubes are read, so a bent arm bakes bent. */
+    private static LiteralArgumentBuilder<CommandSourceStack> rotTail() {
+        return Commands.literal("rot").then(Commands.argument("rot", StringArgumentType.string())
+                .executes(CorpunkCommand::explainBake).then(writeTail()));
+    }
+
+    /** Writing is opt-in, and its argument says whether an existing file may be replaced. */
+    private static LiteralArgumentBuilder<CommandSourceStack> writeTail() {
+        return Commands.literal("write").then(Commands.argument("overwrite", BoolArgumentType.bool())
+                .executes(CorpunkCommand::bakeShape));
+    }
+
+    private static int listShapes(CommandContext<CommandSourceStack> ctx) {
+        List<String> lines = new ArrayList<>();
+        for (LimbShape shape : CorpunkDataRegistry.shapes().values()) {
+            lines.add(String.format(Locale.ROOT, "%s  %dx%dx%d  %d cells  %s", shape.id(), shape.width(),
+                    shape.height(), shape.depth(), shape.cellCount(), shape.digest()));
+        }
+        lines.add(providers());
+        print(ctx.getSource(), "limb shapes trusted by this server: " + CorpunkDataRegistry.shapeCount(),
+                lines);
+        return lines.size();
+    }
+
+    /**
+     * Shapes may arrive from a file or from code, and the second route is invisible unless it is printed -
+     * which is the whole reason an imported shape that looks wrong is hard to debug.
+     */
+    private static String providers() {
+        if (ShapeProviders.size() == 0) return "no shape providers registered in code";
+        List<String> out = new ArrayList<>();
+        for (ShapeProvider provider : ShapeProviders.all()) {
+            out.add(provider.source() + " @" + provider.priority());
+        }
+        return ShapeProviders.size() + " shape provider(s): " + String.join(", ", out);
+    }
+
+    /**
+     * Every prefix of {@code shape bake} answers the operator's actual question - which limb, which source,
+     * which flags - with the usage line and the target's real limb list.
+     */
+    private static int explainBake(CommandContext<CommandSourceStack> ctx) {
+        List<String> limbs = bakeable(ctx);
+        ctx.getSource().sendSuccess(() -> Component.literal("usage: /corpunk shape bake <target> <limb>"
+                + " [via collision|render_model] [rot \"x,y,z\"] [write <overwrite>]"), false);
+        ctx.getSource().sendSuccess(() -> Component.literal(limbs.isEmpty()
+                ? "this target declares no limb to bake" : "bakeable: " + String.join(", ", limbs)), false);
+        return limbs.size();
+    }
+
+    private static CompletableFuture<Suggestions> suggestBakeable(CommandContext<CommandSourceStack> ctx,
+                                                                  SuggestionsBuilder builder) {
+        return SharedSuggestionProvider.suggest(bakeable(ctx), builder);
+    }
+
+    /** Sorted by the anatomy's own order, which is the order a dump prints them in. */
+    private static List<String> bakeable(CommandContext<CommandSourceStack> ctx) {
+        Entity target;
+        try {
+            target = EntityArgument.getEntity(ctx, "target");
+        } catch (CommandSyntaxException e) {
+            return List.of();
+        }
+        return limbNamesOf(EntityAnatomyProbe.detect(target));
+    }
+
+    private static List<String> limbNamesOf(AnatomyIndex.Result found) {
+        List<String> out = new ArrayList<>();
+        for (AnatomySpec.LimbSpec part : found.spec().parts()) {
+            out.add(part.limb().asString());
+        }
+        return out;
+    }
+
+    private static int bakeShape(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        Entity target = EntityArgument.getEntity(ctx, "target");
+        LimbId limb = LimbId.parse(StringArgumentType.getString(ctx, "limb"));
+        AnatomyIndex.Result found = EntityAnatomyProbe.detect(target);
+        AnatomySpec.LimbSpec spec = findPart(found, limb);
+        if (spec == null) {
+            source.sendFailure(Component.literal(found.entityTypeId() + " declares no limb "
+                    + limb.asString() + "; bakeable: " + String.join(", ", limbNamesOf(found))));
+            return 0;
+        }
+        String via = given(ctx, "source") ? StringArgumentType.getString(ctx, "source") : null;
+        BakeOutcome outcome = bake(source, target, spec, via, rotation(ctx));
+        for (String note : outcome.notes()) {
+            source.sendSystemMessage(Component.literal("note: " + note));
+        }
+        if (!outcome.ok()) {
+            source.sendFailure(Component.literal(outcome.summary()));
+            return 0;
+        }
+        source.sendSuccess(() -> Component.literal(outcome.summary()), true);
+        CP.log().info("baked {}:\n{}", outcome.shape().id(),
+                ShapeDumpWriter.json(outcome.shape(), outcome.from()));
+        return given(ctx, "overwrite") ? commit(ctx, outcome) : 1;
+    }
+
+    private static AnatomySpec.LimbSpec findPart(AnatomyIndex.Result found, LimbId limb) {
+        for (AnatomySpec.LimbSpec part : found.spec().parts()) {
+            if (part.limb().equals(limb)) return part;
+        }
+        return null;
+    }
+
+    /**
+     * A dedicated server has no renderers, and {@code isDedicatedServer} is the side test common code is
+     * allowed to make. The hit box still gives a shape there, so the command works on either side and says
+     * plainly which evidence it used.
+     */
+    private static BakeOutcome bake(CommandSourceStack source, Entity target, AnatomySpec.LimbSpec spec,
+                                    String via, double[] rot) {
+        if (!source.getServer().isDedicatedServer()) {
+            return ShapeBaker.bake(target, spec, via, rot);
+        }
+        if (via == null || BakeOutcome.VIA_COLLISION.equals(via.trim())) {
+            return BakeOutcome.fromHitBox(spec, EntityAnatomyProbe.idOf(target.getType()));
+        }
+        return BakeOutcome.failed("render_model needs a client and this is a dedicated server, so "
+                + "bake the shape in singleplayer and ship the file it writes");
+    }
+
+    /** Part rotations in degrees, or null to bake at the definition pose. */
+    private static double[] rotation(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        if (!given(ctx, "rot")) return null;
+        String[] parts = StringArgumentType.getString(ctx, "rot").split(",");
+        if (parts.length != 3) throw BAD_ROTATION.create();
+        double[] out = new double[3];
+        for (int i = 0; i < 3; i++) {
+            try {
+                out[i] = Double.parseDouble(parts[i].trim());
+            } catch (NumberFormatException e) {
+                throw BAD_ROTATION.create();
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Commits the bake where a reload will read it back. The world's {@code datapacks} folder is the one
+     * path common code can always ask for, and its parent is the world directory - which is deep enough
+     * that the dev checkout has to be recognised by walking up rather than by assuming a fixed depth
+     * ({@code <project>/run/saves/<world>} has two more levels in it than {@code <server>/<world>}).
+     */
+    private static int commit(CommandContext<CommandSourceStack> ctx, BakeOutcome outcome) {
+        CommandSourceStack source = ctx.getSource();
+        Path datapacks = source.getServer().getWorldPath(LevelResource.DATAPACK_DIR);
+        Path root = ShapeDumpWriter.suggestRoot(datapacks == null ? null : datapacks.getParent(), datapacks);
+        if (root == null) {
+            source.sendFailure(Component.literal("this server has no writable data directory I can find"));
+            return 0;
+        }
+        try {
+            ShapeDumpWriter.Dump dump = ShapeDumpWriter.write(root, outcome.shape(), outcome.from(),
+                    BoolArgumentType.getBool(ctx, "overwrite"));
+            String file = show(root, dump.path());
+            if (!dump.written()) {
+                source.sendFailure(Component.literal("kept the existing " + file + " (digest " + dump.digest()
+                        + "); pass write true to replace it)"));
+                return 0;
+            }
+            source.sendSuccess(() -> Component.literal("wrote " + file + " (" + dump.bytes()
+                    + " bytes, digest " + dump.digest() + ") under " + root + " - run /reload to read it back"),
+                    true);
+            return 1;
+        } catch (IOException | RuntimeException e) {
+            source.sendFailure(Component.literal("could not write the bake: " + e.getMessage()));
+            return 0;
+        }
+    }
+
+    /**
+     * Brigadier 1.1 has no {@code hasArgument}, so the only probe for an optional tail is the lookup that
+     * reports a missing name with {@code IllegalArgumentException}. The {@code Object.class} target matches
+     * every argument type, so a present argument never fails the type check.
+     */
+    private static boolean given(CommandContext<CommandSourceStack> ctx, String name) {
+        try {
+            ctx.getArgument(name, Object.class);
+            return true;
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /** A path the operator can act on: relative to the pack root when that is possible. */
+    private static String show(Path root, Path file) {
+        try {
+            return root.relativize(file).toString().replace('\\', '/');
+        } catch (IllegalArgumentException e) {
+            return file.toString().replace('\\', '/');
+        }
     }
 
     /** Sorted so tab-completion order is stable, which is visible to the player typing the command. */

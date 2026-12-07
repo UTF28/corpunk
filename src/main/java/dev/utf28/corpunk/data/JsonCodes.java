@@ -36,6 +36,8 @@ public final class JsonCodes {
     public static final String OVERRIDDEN = "0011";
     /** A value was clamped or defaulted rather than rejected, so the file loaded with a compromise. */
     public static final String CLAMPED = "0012";
+    /** A shape offered by code was refused, or lost the id to a file that declares it too. */
+    public static final String CONTRIBUTION = "0013";
 
     /** The code reported when Gson itself throws on a file: nothing more specific is known. */
     public static final String PARSE_FAILED = MALFORMED;

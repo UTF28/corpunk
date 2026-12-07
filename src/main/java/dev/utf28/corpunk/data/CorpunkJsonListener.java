@@ -61,7 +61,11 @@ public abstract class CorpunkJsonListener<T> extends SimpleJsonResourceReloadLis
     protected abstract T convert(com.google.gson.JsonObject root, String sourceId,
                                  List<ValidationIssue> warnings);
 
-    protected abstract void publish(List<T> loaded, List<ValidationIssue> issues);
+    /**
+     * @param rm the pack view this reload saw, which the shape providers need in order to read their own
+     *           assets; the anatomy loader ignores it
+     */
+    protected abstract void publish(List<T> loaded, List<ValidationIssue> issues, ResourceManager rm);
 
     @Override
     protected void apply(Map<ResourceLocation, JsonElement> files, ResourceManager rm, ProfilerFiller p) {
@@ -87,7 +91,7 @@ public abstract class CorpunkJsonListener<T> extends SimpleJsonResourceReloadLis
             }
         }
         reportUnreadable(rm, files.keySet(), issues);
-        publish(loaded, issues);
+        publish(loaded, issues, rm);
     }
 
     /**

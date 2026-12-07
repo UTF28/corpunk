@@ -28,23 +28,35 @@ public final class ShapeBakeMath {
      * @param min max {@code double[3]} pairs, in blocks, already relative to the limb's own origin
      */
     public static Set<Voxel> voxelizeBox(double[] min, double[] max, int voxelsPerBlock) {
+        return voxelizeBox(BakeBox.of(min, max), voxelsPerBlock);
+    }
+
+    /**
+     * Same centre-in-box rule applied through a pose: a candidate cell's centre is pulled back into the
+     * box's own frame and tested there, so a slanted cube bakes as a staircase rather than as its
+     * bounding box. An identity pose gives exactly the axis-aligned answer.
+     */
+    public static Set<Voxel> voxelizeBox(BakeBox box, int voxelsPerBlock) {
         Set<Voxel> out = new TreeSet<>();
+        if (voxelsPerBlock < 1) throw new IllegalArgumentException("voxelsPerBlock must be >= 1");
         double pitch = 1.0 / voxelsPerBlock;
-        int x0 = (int) Math.floor(min[0] / pitch);
-        int y0 = (int) Math.floor(min[1] / pitch);
-        int z0 = (int) Math.floor(min[2] / pitch);
-        int x1 = (int) Math.ceil(max[0] / pitch);
-        int y1 = (int) Math.ceil(max[1] / pitch);
-        int z1 = (int) Math.ceil(max[2] / pitch);
+        double[] lo = new double[3];
+        double[] hi = new double[3];
+        corners(box, lo, hi);
+        int x0 = (int) Math.floor(lo[0] / pitch);
+        int y0 = (int) Math.floor(lo[1] / pitch);
+        int z0 = (int) Math.floor(lo[2] / pitch);
+        int x1 = (int) Math.ceil(hi[0] / pitch);
+        int y1 = (int) Math.ceil(hi[1] / pitch);
+        int z1 = (int) Math.ceil(hi[2] / pitch);
         for (int x = x0; x < x1; x++) {
             double cx = (x + 0.5) * pitch;
-            if (cx < min[0] || cx > max[0]) continue;
             for (int y = y0; y < y1; y++) {
                 double cy = (y + 0.5) * pitch;
-                if (cy < min[1] || cy > max[1]) continue;
                 for (int z = z0; z < z1; z++) {
                     double cz = (z + 0.5) * pitch;
-                    if (cz < min[2] || cz > max[2]) continue;
+                    double[] local = box.pose().applyInverse(cx, cy, cz);
+                    if (outside(local, box)) continue;
                     out.add(new Voxel(x, y, z));
                 }
             }
@@ -52,11 +64,44 @@ public final class ShapeBakeMath {
         return out;
     }
 
+    private static boolean outside(double[] local, BakeBox box) {
+        return local[0] < box.min()[0] || local[0] > box.max()[0]
+                || local[1] < box.min()[1] || local[1] > box.max()[1]
+                || local[2] < box.min()[2] || local[2] > box.max()[2];
+    }
+
+    /** Transformed extent of a box, i.e. the cheapest range that can contain every filled cell. */
+    private static void corners(BakeBox box, double[] lo, double[] hi) {
+        for (int i = 0; i < 3; i++) {
+            lo[i] = Double.POSITIVE_INFINITY;
+            hi[i] = Double.NEGATIVE_INFINITY;
+        }
+        double[] a = box.min();
+        double[] b = box.max();
+        for (int corner = 0; corner < 8; corner++) {
+            double[] point = box.pose().apply((corner & 1) == 0 ? a[0] : b[0],
+                    (corner & 2) == 0 ? a[1] : b[1], (corner & 4) == 0 ? a[2] : b[2]);
+            for (int i = 0; i < 3; i++) {
+                lo[i] = Math.min(lo[i], point[i]);
+                hi[i] = Math.max(hi[i], point[i]);
+            }
+        }
+    }
+
     /** Union of several boxes, i.e. everything a rendered limb's cubes cover. */
     public static Set<Voxel> union(Collection<double[][]> boxes, int voxelsPerBlock) {
         Set<Voxel> out = new TreeSet<>();
         for (double[][] box : boxes) {
             out.addAll(voxelizeBox(box[0], box[1], voxelsPerBlock));
+        }
+        return out;
+    }
+
+    /** Union of posed boxes, which is what a model's cubes become once their part rotations are read. */
+    public static Set<Voxel> unionBoxes(Collection<BakeBox> boxes, int voxelsPerBlock) {
+        Set<Voxel> out = new TreeSet<>();
+        for (BakeBox box : boxes) {
+            out.addAll(voxelizeBox(box, voxelsPerBlock));
         }
         return out;
     }

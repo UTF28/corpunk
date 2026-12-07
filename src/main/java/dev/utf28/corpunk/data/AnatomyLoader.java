@@ -4,6 +4,7 @@ import com.google.gson.JsonObject;
 import dev.utf28.corpunk.CP;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
+import net.minecraft.server.packs.resources.ResourceManager;
 
 import java.util.List;
 
@@ -32,7 +33,7 @@ public final class AnatomyLoader extends CorpunkJsonListener<AnatomySpec> {
     }
 
     @Override
-    protected void publish(List<AnatomySpec> loaded, List<ValidationIssue> issues) {
+    protected void publish(List<AnatomySpec> loaded, List<ValidationIssue> issues, ResourceManager rm) {
         CorpunkDataRegistry.publishAnatomies(loaded, issues);
     }
 }
