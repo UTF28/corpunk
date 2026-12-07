@@ -14,8 +14,12 @@ import dev.utf28.corpunk.anatomy.AnatomyDump;
 import dev.utf28.corpunk.anatomy.AnatomyIndex;
 import dev.utf28.corpunk.anatomy.EntityAnatomyProbe;
 import dev.utf28.corpunk.anatomy.LimbInstanceFactory;
+import dev.utf28.corpunk.body.HostAttributeSink;
+import dev.utf28.corpunk.body.ModAttributesBridge;
 import dev.utf28.corpunk.client.render.ShapeBaker;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
+import dev.utf28.corpunk.core.attr.GraftMath;
+import dev.utf28.corpunk.core.attr.ModifierPlan;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
@@ -34,7 +38,10 @@ import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
+import javax.annotation.Nullable;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.storage.LevelResource;
 
@@ -74,8 +81,35 @@ public final class CorpunkCommand {
                 .then(anatomyBranch())
                 .then(limbBranch())
                 .then(shapeBranch())
+                .then(statsBranch())
+                .then(graftBranch())
                 .then(Commands.literal("debug")
                         .then(Commands.literal("data").executes(CorpunkCommand::debugData))));
+    }
+
+    /**
+     * {@code /corpunk stats [<target>]} - read-only by design: base value, total, and every modifier with
+     * corpunk's own marked. The write side lives in {@code graft}, which is a demonstration of the sink
+     * until C2's graft service owns a real limb inventory.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> statsBranch() {
+        return Commands.literal("stats")
+                .executes(CorpunkCommand::statsSelf)
+                .then(Commands.argument("target", EntityArgument.entity())
+                        .executes(CorpunkCommand::statsTarget));
+    }
+
+    /**
+     * {@code /corpunk graft hand <target>} installs the limb in that hand, {@code graft clear <target>}
+     * takes everything corpunk owns off. Both are one-call wrappers over {@code HostAttributeSink}, so what
+     * an operator sees here is exactly what C2 will call per tick of a real body.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> graftBranch() {
+        return Commands.literal("graft")
+                .then(Commands.literal("hand").then(Commands.argument("target", EntityArgument.entity())
+                        .executes(CorpunkCommand::graftHand)))
+                .then(Commands.literal("clear").then(Commands.argument("target", EntityArgument.entity())
+                        .executes(CorpunkCommand::graftClear)));
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> anatomyBranch() {
@@ -419,6 +453,111 @@ public final class CorpunkCommand {
                 + CorpunkDataRegistry.errors().size() + " rejected file(s); digest "
                 + CorpunkDataRegistry.digest()));
         return issues.isEmpty() ? 1 : Math.min(shown, issues.size());
+    }
+
+    /** {@code /corpunk stats} with no argument reads the executor's own body. */
+    private static int statsSelf(CommandContext<CommandSourceStack> ctx) {
+        Entity self = ctx.getSource().getEntity();
+        if (self == null) {
+            ctx.getSource().sendFailure(Component.literal(
+                    "the server console has no body; name a target: /corpunk stats <target>"));
+            return 0;
+        }
+        return stats(ctx.getSource(), self);
+    }
+
+    private static int statsTarget(CommandContext<CommandSourceStack> ctx)
+            throws CommandSyntaxException {
+        return stats(ctx.getSource(), EntityArgument.getEntity(ctx, "target"));
+    }
+
+    /**
+     * The host attributes corpunk can write, each with its base value, its total, and the modifiers that
+     * got it there. Corpunk's own aggregate is marked with {@code *} so an operator can tell "my mod is
+     * wrong" from "another mod is fighting me" - the second case is the reason {@link HostAttributeSink}
+     * matches on uuid rather than deleting anything that looks like ours.
+     */
+    private static int stats(CommandSourceStack source, Entity target) {
+        if (!(target instanceof LivingEntity living)) {
+            source.sendFailure(Component.literal(EntityAnatomyProbe.idOf(target.getType())
+                    + " is not a living entity, so it has no attribute map to read"));
+            return 0;
+        }
+        List<HostAttributeSink.Reading> rows = HostAttributeSink.read(living.getAttributes(),
+                living.getUUID(), ModAttributesBridge.INSTANCE.forgeKeys(), HostAttributeSink.REGISTRY);
+        List<String> lines = new ArrayList<>();
+        int ours = 0;
+        for (HostAttributeSink.Reading row : rows) {
+            lines.add(row.forgeKey() + (row.attached() ? "" : "  (not attached to this entity type)")
+                    + "  base " + LimbDisplay.number(row.base()) + "  total "
+                    + LimbDisplay.number(row.total()));
+            for (HostAttributeSink.Modifier m : row.modifiers()) {
+                if (m.corpunk()) ours++;
+                lines.add("  " + (m.corpunk() ? "* " : "  ") + m.name() + " "
+                        + LimbDisplay.number(m.amount()) + " op" + m.operation() + " " + m.uuid());
+            }
+        }
+        print(source, living.getName().getString() + " ("
+                + EntityAnatomyProbe.idOf(living.getType()) + "): " + rows.size() + " attribute(s), "
+                + ours + " corpunk modifier(s)", lines);
+        return lines.size();
+    }
+
+    /**
+     * Installs the limb in the target's main hand and nothing else, which is what makes this a check
+     * instead of a half-finished body: running it twice with the same item changes nothing, running it
+     * with a second item replaces the first, and {@code graft clear} returns every attribute to its base.
+     * C2 replaces this entry point with the real graft service; the sink call is already the final one.
+     */
+    private static int graftHand(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        LivingEntity living = livingTarget(ctx);
+        if (living == null) return 0;
+        LimbInstance held = LimbItem.ofStack(living.getItemBySlot(EquipmentSlot.MAINHAND));
+        if (held == null) {
+            source.sendFailure(Component.literal(living.getName().getString() + "'s main hand carries no"
+                    + " readable limb; try /corpunk limb give " + living.getScoreboardName() + " <limb>"));
+            return 0;
+        }
+        List<HostAttributeSink.Applied> applied = HostAttributeSink.apply(living.getAttributes(),
+                living.getUUID(), ModAttributesBridge.INSTANCE, List.of(held), HostAttributeSink.REGISTRY);
+        List<String> lines = new ArrayList<>();
+        for (ModifierPlan plan : GraftMath.planFor(held, ModAttributesBridge.INSTANCE)) {
+            lines.add(held.limbId().asString() + " " + plan.sourceKey() + " "
+                    + LimbDisplay.number(held.attributes().get(plan.sourceKey(), 0.0)) + " -> "
+                    + LimbDisplay.number(plan.value()) + " on " + plan.forgeKey());
+        }
+        for (HostAttributeSink.Applied a : applied) {
+            lines.add("wrote " + a.name() + " " + LimbDisplay.number(a.amount()) + " op" + a.operation()
+                    + " uuid " + a.uuid());
+        }
+        print(source, "grafted " + held.limbId().asString() + " (vitality "
+                + LimbDisplay.percent(held.vitality()) + ") onto " + living.getName().getString() + ":"
+                + " " + applied.size() + " modifier(s); transient, so a relog drops it until C2 stores the"
+                + " body", lines);
+        return applied.size();
+    }
+
+    private static int graftClear(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        LivingEntity living = livingTarget(ctx);
+        if (living == null) return 0;
+        int removed = HostAttributeSink.clear(living.getAttributes(), living.getUUID(),
+                ModAttributesBridge.INSTANCE.forgeKeys(), HostAttributeSink.REGISTRY);
+        source.sendSuccess(() -> Component.literal("removed " + removed + " corpunk modifier(s) from "
+                + living.getName().getString() + "; every attribute is back to its base value"), true);
+        return removed;
+    }
+
+    /** null, with the failure already sent, when the named entity cannot carry limbs. */
+    @Nullable
+    private static LivingEntity livingTarget(CommandContext<CommandSourceStack> ctx)
+            throws CommandSyntaxException {
+        Entity target = EntityArgument.getEntity(ctx, "target");
+        if (target instanceof LivingEntity living) return living;
+        ctx.getSource().sendFailure(Component.literal(EntityAnatomyProbe.idOf(target.getType())
+                + " is not a living entity, so there is nothing to graft onto"));
+        return null;
     }
 
     private static int dump(CommandSourceStack source, AnatomyIndex.Result result) {

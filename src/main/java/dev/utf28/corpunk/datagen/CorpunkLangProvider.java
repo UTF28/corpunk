@@ -1,10 +1,12 @@
 package dev.utf28.corpunk.datagen;
 
+import dev.utf28.corpunk.body.ModAttributesBridge;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.anatomy.FallbackFactory;
 import dev.utf28.corpunk.core.decay.DecayModel;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
+import dev.utf28.corpunk.registry.ModAttributes;
 import net.minecraft.data.CachedOutput;
 import net.minecraft.data.PackOutput;
 import dev.utf28.corpunk.util.JsonText;
@@ -48,6 +50,9 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
     /** Path of a {@code corpunk} attribute, e.g. {@code mass}, to a tooltip line in each language. */
     private static final Map<String, String[]> ATTRIBUTE_NAMES = attributeNames();
 
+    /** Path of a host attribute registered by {@code registry/ModAttributes}, e.g. {@code limb_mass}. */
+    private static final Map<String, String[]> HOST_ATTRIBUTE_NAMES = hostAttributeNames();
+
     CorpunkLangProvider(PackOutput output) {
         super(output);
     }
@@ -90,6 +95,14 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
             }
             put(table, LimbDisplay.attributeKey(attribute), lines);
         }
+        for (String path : ModAttributes.PATHS) {
+            String[] names = HOST_ATTRIBUTE_NAMES.get(path);
+            if (names == null) {
+                throw new IllegalStateException("host attribute corpunk:" + path + " has no name; add it to"
+                        + " CorpunkLangProvider.hostAttributeNames in both languages");
+            }
+            put(table, ModAttributes.descriptionId(path), names);
+        }
         for (DecayModel.Stage stage : DecayModel.Stage.values()) {
             String key = LimbDisplay.STAGE_PREFIX + stage.name().toLowerCase(Locale.ROOT);
             if (!table.containsKey(key)) {
@@ -124,9 +137,13 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
         return limbs;
     }
 
-    /** Attribute ids the built-in bodies roll, which is the set a tooltip can name. */
+    /**
+     * Attribute ids a tooltip can name: every key the shipped bodies roll, plus every key the grafting
+     * bridge knows about. The second half matters because {@code corpunk:grip} is a bridge row with no
+     * shipped anatomy emitting it yet, and an unnamed attribute row prints its own key.
+     */
     static Set<String> namedAttributes() {
-        Set<String> attributes = new TreeSet<>();
+        Set<String> attributes = new TreeSet<>(ModAttributesBridge.KEYS);
         for (AnatomySpec spec : BuiltInAnatomies.all()) {
             for (AnatomySpec.LimbSpec part : spec.parts()) attributes.addAll(part.baseAttributes().keySet());
         }
@@ -199,9 +216,25 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
     private static Map<String, String[]> attributeNames() {
         Map<String, String[]> out = new LinkedHashMap<>();
         out.put("mass", row("质量 %s", "Mass %s"));
+        out.put("grip", row("握力 %s", "Grip %s"));
         out.put("nerve_density", row("神经密度 %s", "Nerve density %s"));
         out.put("vessel_caliber", row("血管口径 %s", "Vessel caliber %s"));
         out.put("mana_conduit", row("魔力导通 %s", "Mana conduit %s"));
+        return out;
+    }
+
+    /**
+     * Names for the host attributes {@code registry/ModAttributes} registers. A {@code RangedAttribute}
+     * prints its description id wherever vanilla shows an attribute, so an unnamed one shows the player a
+     * dotted key - and the only guard against adding an attribute without a name is this table refusing to
+     * build.
+     */
+    private static Map<String, String[]> hostAttributeNames() {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        out.put("limb_mass", row("肢体负荷", "Limb Load"));
+        out.put("grip_strength", row("握力", "Grip Strength"));
+        out.put("nerve_conductivity", row("神经传导", "Nerve Conductivity"));
+        out.put("mana_conduit", row("魔力导通", "Mana Conduit"));
         return out;
     }
 

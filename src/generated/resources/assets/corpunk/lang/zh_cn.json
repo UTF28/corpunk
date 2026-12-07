@@ -1,4 +1,9 @@
 {
+  "attribute.name.corpunk.grip_strength": "握力",
+  "attribute.name.corpunk.limb_mass": "肢体负荷",
+  "attribute.name.corpunk.mana_conduit": "魔力导通",
+  "attribute.name.corpunk.nerve_conductivity": "神经传导",
+  "corpunk.attribute.grip": "握力 %s",
   "corpunk.attribute.mana_conduit": "魔力导通 %s",
   "corpunk.attribute.mass": "质量 %s",
   "corpunk.attribute.nerve_density": "神经密度 %s",

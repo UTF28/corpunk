@@ -1,4 +1,9 @@
 {
+  "attribute.name.corpunk.grip_strength": "Grip Strength",
+  "attribute.name.corpunk.limb_mass": "Limb Load",
+  "attribute.name.corpunk.mana_conduit": "Mana Conduit",
+  "attribute.name.corpunk.nerve_conductivity": "Nerve Conductivity",
+  "corpunk.attribute.grip": "Grip %s",
   "corpunk.attribute.mana_conduit": "Mana conduit %s",
   "corpunk.attribute.mass": "Mass %s",
   "corpunk.attribute.nerve_density": "Nerve density %s",

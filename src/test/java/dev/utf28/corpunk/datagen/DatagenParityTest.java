@@ -1,13 +1,16 @@
 package dev.utf28.corpunk.datagen;
 
 import com.google.gson.JsonObject;
+import dev.utf28.corpunk.body.ModAttributesBridge;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.decay.DecayModel;
+import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.data.AnatomyJson;
 import dev.utf28.corpunk.data.ShapeJson;
 import dev.utf28.corpunk.data.ValidationIssue;
+import dev.utf28.corpunk.registry.ModAttributes;
 import dev.utf28.corpunk.shape.ShapeDumpWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -24,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -162,6 +166,29 @@ class DatagenParityTest {
             assertTrue(table.keySet().stream().anyMatch(key -> key.endsWith(stage.name().toLowerCase(
                     Locale.ROOT))), "stage " + stage + " is unnamed");
         }
+    }
+
+    /**
+     * Three files agree only by promise: the attributes {@code registry/ModAttributes} registers, the table
+     * in {@code body/ModAttributesBridge}, and the lang rows this provider emits. A registered attribute
+     * with no row prints {@code attribute.name.corpunk.limb_mass} to a player; a bridge key with no row
+     * prints {@code corpunk.attribute.grip} in a tooltip; a bridge row aimed at an attribute nobody
+     * registers writes a modifier that vanishes. All three are one assertion each.
+     */
+    @Test
+    void hostAttributesBridgeRowsAndLangAgree() {
+        Map<String, String[]> table = CorpunkLangProvider.build();
+        for (String path : ModAttributes.PATHS) {
+            assertTrue(table.containsKey(ModAttributes.descriptionId(path)),
+                    "corpunk:" + path + " is registered with no name row");
+        }
+        for (String key : ModAttributesBridge.KEYS) {
+            assertTrue(table.containsKey(LimbDisplay.attributeKey(key)),
+                    key + " is a grafting table row with no tooltip row");
+        }
+        assertEquals(new TreeSet<>(ModAttributes.PATHS.stream().map(ModAttributes::id).toList()),
+                new TreeSet<>(ModAttributesBridge.INSTANCE.forgeKeys()),
+                "the bridge writes attributes the registry never registers, or ignores one it does");
     }
 
     private static String readClasspath(String path) throws IOException {
