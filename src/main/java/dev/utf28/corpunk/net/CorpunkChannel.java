@@ -61,6 +61,11 @@ public final class CorpunkChannel {
     private static Map<WireKind, Class<?>> buildTable() {
         Map<WireKind, Class<?>> table = new LinkedHashMap<>();
         table.put(WireKind.C2S_REQUEST_SNAPSHOT, C2SRequestSnapshot.class);
+        table.put(WireKind.C2S_PLACE, VolumeEditPackets.Place.class);
+        table.put(WireKind.C2S_REMOVE, VolumeEditPackets.Remove.class);
+        table.put(WireKind.C2S_ROTATE, VolumeEditPackets.Rotate.class);
+        table.put(WireKind.C2S_MOVE, VolumeEditPackets.Move.class);
+        table.put(WireKind.C2S_CHANGE_LAYER, VolumeEditPackets.ChangeLayer.class);
         table.put(WireKind.S2C_LIMB_STATE, dev.utf28.corpunk.body.S2CLimbState.class);
         table.put(WireKind.S2C_VOLUME_SNAPSHOT, S2CVolumeSnapshot.class);
         table.put(WireKind.S2C_VOLUME_ERROR, S2CVolumeError.class);
@@ -86,6 +91,11 @@ public final class CorpunkChannel {
         ch.registerMessage(WireKind.C2S_REQUEST_SNAPSHOT.id(), C2SRequestSnapshot.class,
                 C2SRequestSnapshot::encode, C2SRequestSnapshot::decode, C2SRequestSnapshot::handle,
                 Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_PLACE.id(), VolumeEditPackets.Place.class, VolumeEditPackets::encode, VolumeEditPackets::decodePlace, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_REMOVE.id(), VolumeEditPackets.Remove.class, VolumeEditPackets::encode, VolumeEditPackets::decodeRemove, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_ROTATE.id(), VolumeEditPackets.Rotate.class, VolumeEditPackets::encode, VolumeEditPackets::decodeRotate, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_MOVE.id(), VolumeEditPackets.Move.class, VolumeEditPackets::encode, VolumeEditPackets::decodeMove, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_CHANGE_LAYER.id(), VolumeEditPackets.ChangeLayer.class, VolumeEditPackets::encode, VolumeEditPackets::decodeChangeLayer, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(WireKind.S2C_LIMB_STATE.id(), dev.utf28.corpunk.body.S2CLimbState.class,
                 LimbStatePackets::encode, LimbStatePackets::decode, LimbStatePackets::handle,
                 Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_CLIENT));
@@ -190,6 +200,11 @@ public final class CorpunkChannel {
                                 net.minecraft.network.FriendlyByteBuf buf) {
         switch (kind) {
             case C2S_REQUEST_SNAPSHOT -> C2SRequestSnapshot.encode((C2SRequestSnapshot) message, buf);
+            case C2S_PLACE -> VolumeEditPackets.encode((VolumeEditPackets.Place) message, buf);
+            case C2S_REMOVE -> VolumeEditPackets.encode((VolumeEditPackets.Remove) message, buf);
+            case C2S_ROTATE -> VolumeEditPackets.encode((VolumeEditPackets.Rotate) message, buf);
+            case C2S_MOVE -> VolumeEditPackets.encode((VolumeEditPackets.Move) message, buf);
+            case C2S_CHANGE_LAYER -> VolumeEditPackets.encode((VolumeEditPackets.ChangeLayer) message, buf);
             case S2C_LIMB_STATE -> LimbStatePackets.encode((dev.utf28.corpunk.body.S2CLimbState) message, buf);
             case S2C_VOLUME_SNAPSHOT -> S2CVolumeSnapshot.encode((S2CVolumeSnapshot) message, buf);
             case S2C_VOLUME_ERROR -> S2CVolumeError.encode((S2CVolumeError) message, buf);
@@ -206,6 +221,11 @@ public final class CorpunkChannel {
                 new net.minecraft.network.FriendlyByteBuf(io.netty.buffer.Unpooled.wrappedBuffer(bytes));
         return switch (kind) {
             case C2S_REQUEST_SNAPSHOT -> C2SRequestSnapshot.decode(buf);
+            case C2S_PLACE -> VolumeEditPackets.decodePlace(buf);
+            case C2S_REMOVE -> VolumeEditPackets.decodeRemove(buf);
+            case C2S_ROTATE -> VolumeEditPackets.decodeRotate(buf);
+            case C2S_MOVE -> VolumeEditPackets.decodeMove(buf);
+            case C2S_CHANGE_LAYER -> VolumeEditPackets.decodeChangeLayer(buf);
             case S2C_LIMB_STATE -> LimbStatePackets.decode(buf);
             case S2C_VOLUME_SNAPSHOT -> S2CVolumeSnapshot.decode(buf);
             case S2C_VOLUME_ERROR -> S2CVolumeError.decode(buf);
@@ -230,7 +250,7 @@ public final class CorpunkChannel {
             case S2C_VOLUME_ERROR -> new S2CVolumeError("N0005", "corpunk:left_arm", 3);
             case S2C_DATA_SYNC -> new S2CDataSync(List.of("corpunk:limb_mass"),
                     List.of("corpunk:left_arm"), List.of("corpunk:default"));
-            default -> throw new IllegalArgumentException("codec pending for " + kind);
+            default -> VolumeEditPackets.sample(kind);
         };
     }
 }

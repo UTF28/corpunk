@@ -2,6 +2,7 @@ package dev.utf28.corpunk.net;
 
 import dev.utf28.corpunk.body.S2CLimbState;
 import dev.utf28.corpunk.core.net.RevisionGuard;
+import dev.utf28.corpunk.core.net.EditQueue;
 import dev.utf28.corpunk.core.net.WireKind;
 import io.netty.buffer.Unpooled;
 import net.minecraft.nbt.CompoundTag;
@@ -178,7 +179,7 @@ class CorpunkWireCodecTest {
      */
     @Test
     void theWiredTableStaysInsideTheDeclaredIdSpace() {
-        assertEquals(5, CorpunkChannel.wired().size(), "C4a wires five of the fourteen declared kinds");
+        assertEquals(10, CorpunkChannel.wired().size(), "C4a+C4b wire ten of the fourteen declared kinds");
         assertEquals(S2CDataSync.class, CorpunkChannel.wired().get(WireKind.S2C_DATA_SYNC));
         assertEquals(C2SRequestSnapshot.class, CorpunkChannel.wired().get(WireKind.C2S_REQUEST_SNAPSHOT));
         assertEquals(S2CLimbState.class, CorpunkChannel.wired().get(WireKind.S2C_LIMB_STATE));
@@ -203,5 +204,44 @@ class CorpunkWireCodecTest {
             assertTrue(row.bytes() > 0, row.kind().label() + " encoded to nothing");
         }
         assertEquals(CorpunkChannel.wired().size(), wired);
+    }
+    /** The five edit packets are the reason the id table is pinned: a shifted discriminant is a wrong edit. */
+    @Test
+    void everyVolumeEditPacketIsByteStableAndMapsToOneIntent() {
+        java.util.List<WireKind> kinds = java.util.List.of(WireKind.C2S_PLACE, WireKind.C2S_REMOVE,
+                WireKind.C2S_ROTATE, WireKind.C2S_MOVE, WireKind.C2S_CHANGE_LAYER);
+        for (WireKind kind : kinds) {
+            CorpunkChannel.Probe row = CorpunkChannel.probe().stream()
+                    .filter(p -> p.kind() == kind).findFirst().orElseThrow();
+            assertTrue(row.registered(), kind + " must be registered");
+            assertTrue(row.roundTripOk(), kind + " is not byte stable: " + row.note());
+            assertTrue(row.bytes() > 0, kind + " encoded to nothing");
+            assertTrue(CorpunkChannel.wired().get(kind).getName().startsWith("dev.utf28.corpunk.net.VolumeEditPackets"),
+                    kind + " codec class moved");
+        }
+        assertEquals(EditQueue.IntentKind.PLACE,
+                new VolumeEditPackets.Place("k", 1, 2, 3, 1, 7).toRequest().kind());
+        assertEquals(EditQueue.IntentKind.ROTATE, new VolumeEditPackets.Rotate("k", 1, 2).toRequest().kind());
+        assertEquals("", new VolumeEditPackets.ChangeLayer(2, 1).toRequest().subject(),
+                "a layer change addresses the container, not a limb");
+    }
+
+    /** A coordinate no grid can hold is a bad read, not something to clamp into a legal cell. */
+    @Test
+    void anOutOfRangeCellOrAxisIsDroppedRatherThanClamped() {
+        FriendlyByteBuf wild = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        WireIo.writeKey(wild, "limb-1");
+        wild.writeVarInt(7);
+        wild.writeVarInt(9999);
+        wild.writeVarInt(0);
+        wild.writeVarInt(0);
+        wild.writeVarInt(0);
+        assertEquals(null, VolumeEditPackets.decodePlace(wild));
+
+        FriendlyByteBuf spin = new FriendlyByteBuf(io.netty.buffer.Unpooled.buffer());
+        WireIo.writeKey(spin, "limb-1");
+        spin.writeVarInt(7);
+        spin.writeVarInt(9);
+        assertEquals(null, VolumeEditPackets.decodeRotate(spin));
     }
 }
