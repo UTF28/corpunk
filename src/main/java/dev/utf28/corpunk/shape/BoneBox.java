@@ -86,6 +86,18 @@ public record BoneBox(String path, int cubeIndex,
         return new BoneBox(path, cubeIndex, -maxX, minY, minZ, -minX, maxY, maxZ);
     }
 
+    /**
+     * Model space to world space on the vertical axis: {@code +Y} down the body becomes {@code +Y} up.
+     *
+     * <p>Reflecting a box is still a box, so the compact constructor's min/max sort is the whole job.
+     * A bone's own corners must be reflected <em>after</em> its pose has been applied (which
+     * {@code ModelProbe} has already done by the time a box exists here), never instead of it - see
+     * {@code RigidTransformTest} for why the two orders agree only in that one.
+     */
+    public BoneBox flippedY() {
+        return new BoneBox(path, cubeIndex, minX, -maxY, minZ, maxX, -minY, maxZ);
+    }
+
     public BoneBox movedBy(float dx, float dy, float dz) {
         return new BoneBox(path, cubeIndex, minX + dx, minY + dy, minZ + dz, maxX + dx, maxY + dy, maxZ + dz);
     }

@@ -128,6 +128,25 @@ class BoneBoxTest {
         assertTrue(key.matches("-?\\d+,-?\\d+,-?\\d+,-?\\d+,-?\\d+,-?\\d+"), "unexpected key form: " + key);
     }
 
+    /**
+     * The one line that turns model geometry into world geometry, which is what
+     * {@code BoneBaker} hands the volume system. Only the vertical axis may move, and the extremes swap
+     * rather than stay put: a box authored from model y 2 down to y 4 is a box occupying the world's top
+     * two cells, not its bottom two.
+     */
+    @Test
+    void flippingYTurnsModelDownIntoWorldUp() {
+        BoneBox b = new BoneBox("b", 0, -1.0F, 2.0F, -3.0F, 1.0F, 4.0F, -2.0F);
+        BoneBox up = b.flippedY();
+        assertEquals(-4.0F, up.minY(), "the old max becomes the new min");
+        assertEquals(-2.0F, up.maxY());
+        assertEquals(b.minX(), up.minX(), "a vertical convention must not lean the bone sideways");
+        assertEquals(b.minZ(), up.minZ());
+        assertEquals(b.height(), up.height(), "a reflection cannot change how tall a bone is");
+        assertEquals(b.geometryKey(), b.flippedY().flippedY().geometryKey(),
+                "flipping twice must return the model's own reading");
+    }
+
     @Test
     void blockPairIsMinThenMax() {
         BoneBox b = new BoneBox("b", 0, -1.0F, 2.0F, -3.0F, 1.0F, 4.0F, -2.0F);
@@ -141,8 +160,7 @@ class BoneBoxTest {
     }
 
     @Test
-    void toStringIsLocaleIndependent() {
-        BoneBox b = new BoneBox("arm", 1, 0.25F, 0.0F, 0.0F, 0.5F, 1.0F, 0.25F);
+    void toStringIsLocaleIndependent() {        BoneBox b = new BoneBox("arm", 1, 0.25F, 0.0F, 0.0F, 0.5F, 1.0F, 0.25F);
         assertTrue(b.toString().startsWith("arm#1["), b.toString());
         assertTrue(b.toString().matches(".*\\[-?\\d+\\.\\d+.*"),
                 "the dump feeds /corpunk probe, so it must never depend on the machine locale: " + b);

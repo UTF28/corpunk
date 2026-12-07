@@ -15,10 +15,13 @@ import java.util.Set;
  * Turns observed geometry into a {@link LimbShape} the volume system can place.
  *
  * <p>{@code BoneBaker}, not {@code ShapeBaker}: {@code client/render/ShapeBaker} is the other half of
- * ADR-0004 and bakes a <em>declared</em> limb of a live entity through {@code core/shape/LimbBake}, which
- * flips model Y-down into the world's Y-up. This class bakes a bare {@link BoneBox} list at a caller-chosen
- * pitch and leaves the model's own handedness in place, so feeding its output straight into a shipped
- * {@code limb_shape} file without that flip ships the limb upside down: the anchor lands where the hand is.
+ * ADR-0004 and bakes a <em>declared</em> limb of a live entity through {@code core/shape/LimbBake}. This
+ * class bakes a bare {@link BoneBox} list at a caller-chosen pitch. Both end in the same frame - cells
+ * counted with {@code +Y} up, because that is the frame a committed {@code limb_shape} is written in and
+ * the frame the volume system places in - and they get there differently: the client baker changes basis
+ * on the pose matrix, this one reflects the boxes that already carry their pose. A {@link BoneBox} is
+ * produced by {@code ModelProbe} applying the pose, so reflecting afterwards is the same map, and a
+ * shoulder authored at model {@code y = 0.5} must not arrive as a wrist.
  *
  * <p>Two rules are worth stating because they are the only judgement calls in this file, and both
  * are geometric:
@@ -85,8 +88,11 @@ public final class BoneBaker {
         return bake(id, List.of(box), List.of(), voxelsPerBlock);
     }
 
-    private static Baked bake(String id, List<BoneBox> own, List<BoneBox> neighbours, int voxelsPerBlock) {
-        if (own.isEmpty()) throw new IllegalArgumentException("no solid boxes to bake for " + id);
+    private static Baked bake(String id, List<BoneBox> observed, List<BoneBox> observedNeighbours,
+                             int voxelsPerBlock) {
+        if (observed.isEmpty()) throw new IllegalArgumentException("no solid boxes to bake for " + id);
+        List<BoneBox> own = toWorld(observed);
+        List<BoneBox> neighbours = toWorld(observedNeighbours);
         List<double[][]> pairs = new ArrayList<>(own.size());
         for (BoneBox b : own) pairs.add(b.asBlockPair());
         Set<Voxel> raw = ShapeBakeMath.union(pairs, voxelsPerBlock);
@@ -118,6 +124,18 @@ public final class BoneBaker {
         // read voxelsPerBlock off the shape, so baking at 16 and labelling it 8 doubles the limb.
         LimbShape shape = LimbShape.of(id, kept, anchor, List.of(), voxelsPerBlock, Set.of());
         return new Baked(shape, anchorSource, normalised.size(), kept.size());
+    }
+
+    /**
+     * The one place this class changes frame, so every number below - the union, the normalisation
+     * origin, the joint, the centroid - is already in the frame a committed shape is written in. Both
+     * the bone and its neighbours go through it: a joint measured across two frames is a joint in
+     * neither.
+     */
+    private static List<BoneBox> toWorld(List<BoneBox> boxes) {
+        List<BoneBox> out = new ArrayList<>(boxes.size());
+        for (BoneBox b : boxes) out.add(b.flippedY());
+        return out;
     }
 
     /**

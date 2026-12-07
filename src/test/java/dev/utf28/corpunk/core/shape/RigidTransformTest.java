@@ -95,6 +95,30 @@ class RigidTransformTest {
         assertThrows(IllegalArgumentException.class, () -> RigidTransform.fromColumnMajor(new float[9]));
     }
 
+    /**
+     * The two bake paths change from model Y-down to world Y-up in opposite orders: the client baker
+     * conjugates the pose ({@code FLIP * model * FLIP}) and reflects each raw corner, {@code shape/BoneBaker}
+     * poses first and reflects the box afterwards. They are the same map for exactly one reason -
+     * {@code FLIP} is its own inverse - and both committed shapes have to agree cell for cell or the
+     * same arm bakes differently depending on which command produced it.
+     */
+    @Test
+    void reflectingTheResultAndChangingTheBasisAreTheSameMap() {
+        RigidTransform flip = RigidTransform.scale(1, -1, 1);
+        RigidTransform model = RigidTransform.rotation(0.4, -0.9, 0.2)
+                .then(RigidTransform.translation(0.3125, -0.5, 0.0625));
+        for (double[] corner : new double[][]{{0, 0, 0}, {0.5, -0.25, 1}, {-0.125, 0.75, -0.5}}) {
+            double[] conjugated = apply(flip.then(model).then(flip), apply(flip, corner));
+            double[] reflected = apply(flip, apply(model, corner));
+            assertArrayEquals(reflected, conjugated, EPS,
+                    "a bone posed by the renderer and a bone posed by the probe would disagree");
+        }
+    }
+
+    private static double[] apply(RigidTransform transform, double[] point) {
+        return transform.apply(point[0], point[1], point[2]);
+    }
+
     /** Bakes are committed to disk, so the printed form must stay ASCII and fixed. */
     @Test
     void toStringIsAsciiAndCarriesBothParts() {

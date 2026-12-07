@@ -51,9 +51,49 @@ class BoneBakerTest {
                 box("torso", 0.25F, 0.25F, 0.25F, 0.625F, 0.625F, 0.625F)), true, false);
         BoneBaker.Baked baked = BoneBaker.bakeFromBone("arm", of(torso, arm), "arm", VPB);
         assertEquals("contact", baked.anchorSource());
-        // The shared region is x 0.5..0.625, y/z 0.25..0.625; normalised against the arm's own
-        // lowest cell (2,1,1) that puts the joint at the arm's inner-lower corner.
-        assertEquals(new Voxel(0, 0, 0), baked.shape().anchor());
+        // The shared region is x 0.5..0.625, model-y 0.25..0.625, z 0.25..0.625. Reflected into the
+        // world's Y-up and normalised against the arm's own lowest cell, that puts the joint at the
+        // arm's inner-upper corner - the top of the shape is where the body is.
+        assertEquals(new Voxel(0, 1, 0), baked.shape().anchor());
+    }
+
+    /**
+     * The convention the whole layer rests on: a model writes a shoulder above a wrist with smaller
+     * numbers, a shape must read it back the other way. An arm whose joint ends up at cell 0 is
+     * unusable in a grid - it hangs its hand into the socket - and nothing else in the pipeline
+     * notices, because the shape is still contiguous and the digest is still stable.
+     */
+    @Test
+    void theShoulderStaysAtTheTopEvenThoughTheModelWritesItDownwards() {
+        // One block of arm, authored from model y 0 (shoulder, against the torso) down to y 1 (wrist).
+        BoneSample arm = BoneSample.of("arm", List.of(
+                box("arm", 0.5F, 0.0F, 0.25F, 0.75F, 1.0F, 0.5F)), true, false);
+        BoneSample torso = BoneSample.of("torso", List.of(
+                box("torso", 0.25F, -0.125F, 0.25F, 0.625F, 0.125F, 0.5F)), true, false);
+        BoneBaker.Baked baked = BoneBaker.bakeFromBone("arm", of(torso, arm), "arm", VPB);
+        assertEquals("contact", baked.anchorSource());
+        assertEquals(4, baked.shape().height(), "an arm is a block tall whatever frame it is counted in");
+        assertEquals(baked.shape().height() - 1, baked.shape().anchor().y(),
+                "the joint must be the highest cell, not the lowest: " + baked.describe(VPB));
+        assertTrue(baked.shape().cells().stream().noneMatch(v -> v.y() > baked.shape().anchor().y()),
+                "nothing may sit above a shoulder");
+    }
+
+    /**
+     * A hand-written box list is model space too: {@code /corpunk bake} and an anatomy overlay reach
+     * this same method, so the entry that takes bare boxes cannot be the one that keeps the model's
+     * handedness.
+     */
+    @Test
+    void bareBoxesAreReflectedLikeObservedOnes() {
+        BoneBaker.Baked fromBoxes = BoneBaker.bakeFromBoxes("arm", List.of(
+                box("arm", 0.5F, 0.0F, 0.25F, 0.75F, 1.0F, 0.5F)), VPB);
+        BoneBaker.Baked fromBone = BoneBaker.bakeFromBone("arm",
+                of(BoneSample.of("arm", List.of(
+                        box("arm", 0.5F, 0.0F, 0.25F, 0.75F, 1.0F, 0.5F)), true, false)), "arm", VPB);
+        assertEquals(fromBone.shape().anchor(), fromBoxes.shape().anchor());
+        assertEquals(fromBone.shape().digest(), fromBoxes.shape().digest(),
+                "the same geometry reaching the same bake through two doors must give one shape");
     }
 
     @Test
