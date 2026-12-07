@@ -72,6 +72,17 @@ public record CorpseEntry(UUID corpseId, long harvestGameTime, List<String> limb
         return graceTicks >= 0 && elapsedTicks(nowGameTime) > graceTicks;
     }
 
+    /**
+     * A stamp of zero or less means the body was written by something that did not know when the death
+     * happened - a half-written entity file, or a {@code /summon} with no tag. Reading it as "died at the
+     * epoch" would make every such corpse {@code DESICCATED} the instant it loaded, which hands a player
+     * rotten meat they did not earn and, worse, makes the row a prune candidate. Treating it as "fell now"
+     * is the direction that can only be corrected by waiting.
+     */
+    public static long stampOr(long storedGameTime, long nowGameTime) {
+        return storedGameTime > 0L ? storedGameTime : nowGameTime;
+    }
+
     /** The debug line: the row's own facts plus the one derived value, so a reader can re-derive it. */
     public String describe(long nowGameTime, DecayModel.Params params) {
         DecayModel.Stage stage = stageAt(nowGameTime, params);

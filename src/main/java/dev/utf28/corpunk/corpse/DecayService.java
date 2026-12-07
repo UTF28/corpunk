@@ -5,12 +5,18 @@ import dev.utf28.corpunk.core.corpse.CorpseEntry;
 import dev.utf28.corpunk.core.corpse.DecayCurves;
 import dev.utf28.corpunk.core.corpse.DecayLedger;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.Entity;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.server.ServerStoppedEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import javax.annotation.Nullable;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * The tick slice that keeps the corpse book warm: at most {@link #ROWS_PER_TICK} rows repriced per server
@@ -23,12 +29,11 @@ import javax.annotation.Nullable;
  * reader could observe: whoever asks gets the same answer from {@link CorpseLedger#sweep}. So the pass is
  * eventual, and the only thing the budget really controls is the spike.
  *
- * <p><b>M1 leaves two jobs unfinished, both deliberate.</b> The stale rows this class reports are not yet
- * deleted - eviction needs to prove the corpse entity is really gone, which is C3b's business alongside the
- * entity itself. And no limb's stored vitality is rewritten from here: {@code LimbInstanceFactory.aged}
- * prices a limb at the moment someone cuts it, so the book never has to write to a thousand item stacks.
- * Until C3b lands, the ledger stays empty in a live world, which is the same "contract exists, second half
- * not wired" intermediate state {@code S2CLimbState} shipped in for C4.
+ * <p><b>What C3b added, and what is still open.</b> The stale rows this class reports now have a cash-in:
+ * {@link #prune} takes the rows past the grace period that no loaded body explains, and
+ * {@link CorpseEntity#remove} takes a row the moment its body is destroyed for good. Still open by choice: no
+ * limb's stored vitality is rewritten from here, because {@code LimbInstanceFactory.aged} prices a limb at the
+ * moment someone cuts it, so the book never has to write to a thousand item stacks.
  */
 @Mod.EventBusSubscriber(modid = CP.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DecayService {
@@ -100,6 +105,49 @@ public final class DecayService {
         return ledger.sweep(server.overworld().getGameTime(), ledger.size(), 0).stale().size();
     }
 
+    /**
+     * Every uuid that currently has a loaded body somewhere in the world. The scan is a full walk of the
+     * loaded entity list, which is why it is an operator action and not a tick: {@code getAllEntities()} is
+     * cheap per entity but proportional to everything loaded, and a 200-corpse world in a busy server has
+     * thousands of entities to look past.
+     */
+    public static Set<UUID> loadedCorpseIds(MinecraftServer server) {
+        Set<UUID> ids = new HashSet<>();
+        for (ServerLevel level : server.getAllLevels()) {
+            for (Entity entity : level.getAllEntities()) {
+                if (entity instanceof CorpseEntity) ids.add(entity.getUUID());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Drop the stale rows no loaded body explains, and report how many went. This is the only place a row is
+     * deleted for being old, and the reason it is allowed to is that the deletion is <b>recoverable</b>: a
+     * corpse entity files its own row the moment its chunk loads, so taking a row for a body that is merely
+     * out of render distance costs one sweep of ignorance, not the loot.
+     *
+     * <p>An unpriced row is never a prune candidate. The sweep does not list one as stale because it cannot
+     * compute a stage without a curve, and a corpse whose datapack went away should keep its row until the
+     * pack returns - deleting it would turn an uninstall into permanent amnesia.
+     *
+     * @return rows deleted; 0 when the book is empty, every stale row is explained, or nothing is stale
+     */
+    public static int prune(MinecraftServer server) {
+        CorpseLedger ledger = ledgerOf(server);
+        if (ledger == null) return 0;
+        List<UUID> stale = ledger.sweep(server.overworld().getGameTime(), ledger.size(), 0).stale();
+        if (stale.isEmpty()) return 0;
+        Set<UUID> loaded = loadedCorpseIds(server);
+        int dropped = ledger.forgetWhere(row -> stale.contains(row.corpseId())
+                && !loaded.contains(row.corpseId()));
+        if (dropped > 0) {
+            CP.log().info("corpunk pruned {} ledger row(s) that no loaded body explained ({} stale, {} loaded)",
+                    dropped, stale.size(), loaded.size());
+        }
+        return dropped;
+    }
+
     @SubscribeEvent
     public static void onServerStopped(ServerStoppedEvent event) {
         forget();
@@ -131,8 +179,13 @@ public final class DecayService {
         if (ledger == null) return "no ledger: not on a server";
         long now = server.overworld().getGameTime();
         DecayLedger.Sweep pass = ledger.sweep(now, ledger.size(), 0);
+        Set<UUID> loaded = loadedCorpseIds(server);
+        int unexplained = 0;
+        for (UUID id : pass.stale()) if (!loaded.contains(id)) unexplained++;
         StringBuilder sb = new StringBuilder();
         sb.append("corpses=").append(ledger.size())
+                .append(" corpses_loaded=").append(loaded.size())
+                .append(" unexplained_stale=").append(unexplained)
                 .append(" game_time=").append(now)
                 .append(" budget_rows_per_tick=").append(ROWS_PER_TICK)
                 .append(" millis_last_tick_batch=").append(millisLastBatch)

@@ -187,7 +187,7 @@ public final class CorpseLedger extends SavedData {
      * re-rot every corpse that pack owned.
      */
     public CorpseLedger record(UUID corpseId, long harvestGameTime, List<String> limbIds, String paramsKey) {
-        String curve = DecayCurves.isKnown(paramsKey) ? paramsKey : DecayCurves.DEFAULT;
+        String curve = DecayCurves.keyOrDefault(paramsKey);
         rows.put(new CorpseEntry(corpseId, harvestGameTime, limbIds, curve));
         setDirty();
         return this;

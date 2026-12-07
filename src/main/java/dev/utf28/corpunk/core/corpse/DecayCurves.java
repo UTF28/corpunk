@@ -53,6 +53,16 @@ public final class DecayCurves {
         return key != null && CURVES.containsKey(key);
     }
 
+    /**
+     * The write-side reading of an unknown key: fall back to {@link #DEFAULT}. The opposite of
+     * {@link #resolve}, and the asymmetry is the point - at write time there is no row to protect, so
+     * refusing the value would lose a death, while a stored row already carries evidence that a pack went
+     * away and rewriting it would quietly re-rot every corpse that pack owned.
+     */
+    public static String keyOrDefault(String key) {
+        return isKnown(key) ? key : DEFAULT;
+    }
+
     /** Declaration order, so {@code /corpunk debug} lists the curves the same way every run. */
     public static List<String> keys() {
         return List.copyOf(CURVES.keySet());

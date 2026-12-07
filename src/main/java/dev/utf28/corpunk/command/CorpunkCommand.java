@@ -110,7 +110,9 @@ public final class CorpunkCommand {
                                         .then(Commands.argument("count",
                                                 IntegerArgumentType.integer(1, 5_000))
                                                 .executes(CorpunkCommand::debugDecaySeed)))
-                                .then(Commands.literal("clear").executes(CorpunkCommand::debugDecayClear)))));
+                                .then(Commands.literal("clear").executes(CorpunkCommand::debugDecayClear))
+                                .then(Commands.literal("prune")
+                                        .executes(CorpunkCommand::debugDecayPrune)))));
     }
 
     /**
@@ -706,6 +708,23 @@ public final class CorpunkCommand {
                 entry.corpseId().getMostSignificantBits() == PROBE_UUID_HIGH);
         print(ctx.getSource(), "[corpunk] dropped " + dropped + " probe row(s); ledger holds "
                 + ledger.size() + " row(s). Rows a real corpse filed are untouched.", List.of());
+        return dropped;
+    }
+
+    /**
+     * {@code /corpunk debug decay prune} - the only eviction that acts on stale rows, and the reason the
+     * sweep is allowed to merely <em>report</em> them. Rows past the grace period with no loaded body go; a
+     * body that was merely out of render distance re-files itself when its chunk loads, so a wrong call here
+     * costs a missed reading rather than a corpse.
+     */
+    private static int debugDecayPrune(CommandContext<CommandSourceStack> ctx) {
+        MinecraftServer server = ctx.getSource().getServer();
+        CorpseLedger ledger = DecayService.ledgerOf(server);
+        int stale = DecayService.staleCandidates(server);
+        int dropped = DecayService.prune(server);
+        print(ctx.getSource(), "[corpunk] pruned " + dropped + " of " + stale + " stale row(s); ledger holds "
+                + ledger.size() + " row(s), " + DecayService.loadedCorpseIds(server).size()
+                + " body(bodies) loaded.", List.of());
         return dropped;
     }
 
