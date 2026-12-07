@@ -7,6 +7,7 @@ import dev.utf28.corpunk.core.net.EditQueue.Verdict;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Orientation;
 import dev.utf28.corpunk.core.volume.PlacementCheck;
+import dev.utf28.corpunk.volume.VolumeAutoPack;
 import dev.utf28.corpunk.core.volume.Voxel;
 import dev.utf28.corpunk.volume.IVolumeContainer;
 import dev.utf28.corpunk.volume.VolumeCaps;
@@ -252,6 +253,13 @@ public final class VolumeEditCoordinator {
                         nextOrigin(container, request), next, request.subject());
                 if (!check.allowed()) return check.status().name();
                 return container.rotate(request.subject(), request.axis()) ? null : "PLACEMENT_FAILED";
+            }
+            case AUTO_PACK: {
+                // The one intent with no subject and no coordinates: it asks the container to re-pack its own
+                // loose pile, and the only thing it can fail with is "there was nowhere to put them".
+                VolumeAutoPack.Result packed = VolumeAutoPack.pack(container);
+                if (packed.nothingHappened()) return "NO_CAPACITY";
+                return packed.complete() ? null : "PACK_INCOMPLETE";
             }
             case REMOVE:
                 return container.remove(request.subject()) ? null : "UNKNOWN_LIMB";

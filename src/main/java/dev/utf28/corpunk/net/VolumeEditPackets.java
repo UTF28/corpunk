@@ -20,9 +20,9 @@ import java.util.function.Supplier;
  * intent to {@link VolumeEditCoordinator}, which is where a drag collapses into one edit, so a flood of
  * packets costs bounded work.
  *
- * <p>{@code C2S_AUTO_PACK} and the two graft packets are deliberately not here yet: auto-pack needs a
- * {@code Packer} result translated back into container edits, and grafting needs the surgery target that only
- * the menu (D3) can name. Both stay {@code declared, codec pending} in the probe table until then.
+ * <p>The two graft packets are deliberately not here yet: grafting needs the surgery target - which host,
+ * which corpse - that only the menu (D3) can name, so a codec now would have no sender. They stay
+ * {@code declared, codec pending} in the probe table until it lands.
  */
 public final class VolumeEditPackets {
 
@@ -60,6 +60,14 @@ public final class VolumeEditPackets {
     public record Remove(String subject, int expectedRevision) {
         public VolumeEditCoordinator.Request toRequest() {
             return new VolumeEditCoordinator.Request(EditQueue.IntentKind.REMOVE, subject, 0, 0, 0, 0, 0, 0,
+                    expectedRevision);
+        }
+    }
+
+    /** Repack the loose pile against the current occupancy; whole-container, so no subject. */
+    public record AutoPack(int expectedRevision) {
+        public VolumeEditCoordinator.Request toRequest() {
+            return new VolumeEditCoordinator.Request(EditQueue.IntentKind.AUTO_PACK, "", 0, 0, 0, 0, 0, 0,
                     expectedRevision);
         }
     }
@@ -147,6 +155,20 @@ public final class VolumeEditPackets {
         }
     }
 
+    static void encode(AutoPack message, FriendlyByteBuf buf) {
+        buf.writeVarInt(Math.max(0, message.expectedRevision()));
+    }
+
+    static AutoPack decodeAutoPack(FriendlyByteBuf buf) {
+        CorpunkChannel.counted();
+        try {
+            return new AutoPack(WireIo.readRevision(buf));
+        } catch (Throwable t) {
+            WireIo.dropped(WireKind.C2S_AUTO_PACK, t);
+            return null;
+        }
+    }
+
     static void encode(ChangeLayer message, FriendlyByteBuf buf) {
         buf.writeVarInt(Math.max(0, message.layer()));
         buf.writeVarInt(Math.max(0, message.expectedRevision()));
@@ -182,6 +204,10 @@ public final class VolumeEditPackets {
         VolumeEditCoordinator.receive(message.toRequest(), ctx);
     }
 
+    static void handle(AutoPack message, Supplier<NetworkEvent.Context> ctx) {
+        VolumeEditCoordinator.receive(message.toRequest(), ctx);
+    }
+
     static void handle(ChangeLayer message, Supplier<NetworkEvent.Context> ctx) {
         VolumeEditCoordinator.receive(message.toRequest(), ctx);
     }
@@ -204,6 +230,10 @@ public final class VolumeEditPackets {
         CorpunkChannel.sendToServer(new Remove(subject, revision));
     }
 
+    public static void autoPack(int revision) {
+        CorpunkChannel.sendToServer(new AutoPack(revision));
+    }
+
     public static void changeLayer(int layer, int revision) {
         CorpunkChannel.sendToServer(new ChangeLayer(layer, revision));
     }
@@ -217,6 +247,7 @@ public final class VolumeEditPackets {
             case C2S_ROTATE -> new Rotate(key, 2, 7);
             case C2S_REMOVE -> new Remove(key, 7);
             case C2S_CHANGE_LAYER -> new ChangeLayer(3, 7);
+            case C2S_AUTO_PACK -> new AutoPack(7);
             default -> throw new IllegalArgumentException("codec pending for " + kind);
         };
     }

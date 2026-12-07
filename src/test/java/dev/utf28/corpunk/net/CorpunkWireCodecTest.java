@@ -179,7 +179,7 @@ class CorpunkWireCodecTest {
      */
     @Test
     void theWiredTableStaysInsideTheDeclaredIdSpace() {
-        assertEquals(10, CorpunkChannel.wired().size(), "C4a+C4b wire ten of the fourteen declared kinds");
+        assertEquals(11, CorpunkChannel.wired().size(), "C4a+C4b wire eleven of the fourteen declared kinds");
         assertEquals(S2CDataSync.class, CorpunkChannel.wired().get(WireKind.S2C_DATA_SYNC));
         assertEquals(C2SRequestSnapshot.class, CorpunkChannel.wired().get(WireKind.C2S_REQUEST_SNAPSHOT));
         assertEquals(S2CLimbState.class, CorpunkChannel.wired().get(WireKind.S2C_LIMB_STATE));
@@ -205,11 +205,12 @@ class CorpunkWireCodecTest {
         }
         assertEquals(CorpunkChannel.wired().size(), wired);
     }
-    /** The five edit packets are the reason the id table is pinned: a shifted discriminant is a wrong edit. */
+    /** The six edit packets are the reason the id table is pinned: a shifted discriminant is a wrong edit. */
     @Test
     void everyVolumeEditPacketIsByteStableAndMapsToOneIntent() {
         java.util.List<WireKind> kinds = java.util.List.of(WireKind.C2S_PLACE, WireKind.C2S_REMOVE,
-                WireKind.C2S_ROTATE, WireKind.C2S_MOVE, WireKind.C2S_CHANGE_LAYER);
+                WireKind.C2S_ROTATE, WireKind.C2S_MOVE, WireKind.C2S_CHANGE_LAYER,
+                WireKind.C2S_AUTO_PACK);
         for (WireKind kind : kinds) {
             CorpunkChannel.Probe row = CorpunkChannel.probe().stream()
                     .filter(p -> p.kind() == kind).findFirst().orElseThrow();

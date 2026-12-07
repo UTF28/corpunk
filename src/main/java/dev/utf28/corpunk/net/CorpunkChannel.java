@@ -66,6 +66,7 @@ public final class CorpunkChannel {
         table.put(WireKind.C2S_ROTATE, VolumeEditPackets.Rotate.class);
         table.put(WireKind.C2S_MOVE, VolumeEditPackets.Move.class);
         table.put(WireKind.C2S_CHANGE_LAYER, VolumeEditPackets.ChangeLayer.class);
+        table.put(WireKind.C2S_AUTO_PACK, VolumeEditPackets.AutoPack.class);
         table.put(WireKind.S2C_LIMB_STATE, dev.utf28.corpunk.body.S2CLimbState.class);
         table.put(WireKind.S2C_VOLUME_SNAPSHOT, S2CVolumeSnapshot.class);
         table.put(WireKind.S2C_VOLUME_ERROR, S2CVolumeError.class);
@@ -95,6 +96,7 @@ public final class CorpunkChannel {
         ch.registerMessage(WireKind.C2S_REMOVE.id(), VolumeEditPackets.Remove.class, VolumeEditPackets::encode, VolumeEditPackets::decodeRemove, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(WireKind.C2S_ROTATE.id(), VolumeEditPackets.Rotate.class, VolumeEditPackets::encode, VolumeEditPackets::decodeRotate, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(WireKind.C2S_MOVE.id(), VolumeEditPackets.Move.class, VolumeEditPackets::encode, VolumeEditPackets::decodeMove, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
+        ch.registerMessage(WireKind.C2S_AUTO_PACK.id(), VolumeEditPackets.AutoPack.class, VolumeEditPackets::encode, VolumeEditPackets::decodeAutoPack, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(WireKind.C2S_CHANGE_LAYER.id(), VolumeEditPackets.ChangeLayer.class, VolumeEditPackets::encode, VolumeEditPackets::decodeChangeLayer, VolumeEditPackets::handle, Optional.of(net.minecraftforge.network.NetworkDirection.PLAY_TO_SERVER));
         ch.registerMessage(WireKind.S2C_LIMB_STATE.id(), dev.utf28.corpunk.body.S2CLimbState.class,
                 LimbStatePackets::encode, LimbStatePackets::decode, LimbStatePackets::handle,
@@ -205,6 +207,7 @@ public final class CorpunkChannel {
             case C2S_ROTATE -> VolumeEditPackets.encode((VolumeEditPackets.Rotate) message, buf);
             case C2S_MOVE -> VolumeEditPackets.encode((VolumeEditPackets.Move) message, buf);
             case C2S_CHANGE_LAYER -> VolumeEditPackets.encode((VolumeEditPackets.ChangeLayer) message, buf);
+            case C2S_AUTO_PACK -> VolumeEditPackets.encode((VolumeEditPackets.AutoPack) message, buf);
             case S2C_LIMB_STATE -> LimbStatePackets.encode((dev.utf28.corpunk.body.S2CLimbState) message, buf);
             case S2C_VOLUME_SNAPSHOT -> S2CVolumeSnapshot.encode((S2CVolumeSnapshot) message, buf);
             case S2C_VOLUME_ERROR -> S2CVolumeError.encode((S2CVolumeError) message, buf);
@@ -226,6 +229,7 @@ public final class CorpunkChannel {
             case C2S_ROTATE -> VolumeEditPackets.decodeRotate(buf);
             case C2S_MOVE -> VolumeEditPackets.decodeMove(buf);
             case C2S_CHANGE_LAYER -> VolumeEditPackets.decodeChangeLayer(buf);
+            case C2S_AUTO_PACK -> VolumeEditPackets.decodeAutoPack(buf);
             case S2C_LIMB_STATE -> LimbStatePackets.decode(buf);
             case S2C_VOLUME_SNAPSHOT -> S2CVolumeSnapshot.decode(buf);
             case S2C_VOLUME_ERROR -> S2CVolumeError.decode(buf);
