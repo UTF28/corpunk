@@ -5,7 +5,7 @@ package dev.utf28.corpunk.data;
  * {@code [CORPUNK-A0009]} in chat and can look it up, and CI can fail a pack on a specific code.
  *
  * <p>A range per source: {@code A} anatomy, {@code S} limb shape, {@code L} limb definition,
- * {@code T} attribute mapping, {@code R} registry consistency.
+ * {@code T} attribute mapping, {@code R} registry consistency, {@code N} stored save data.
  */
 public record ValidationIssue(String code, Severity severity, String sourceId, String pointer, String message) {
 
