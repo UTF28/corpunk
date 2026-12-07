@@ -41,6 +41,19 @@ jobs:
             exit 1
           fi
 
+      # Forge 47.4.29 marks these deprecated (the ResourceLocation ctors forRemoval), and the compiler only
+      # whispers. A mod that uses BuiltInRegistries or `new ResourceLocation` compiles today and is written
+      # out of the ecosystem tomorrow, so the check is a grep, not a javac warning flag.
+      - name: Guard - no 1.20.1-deprecated registry/id lookups
+        run: |
+          if grep -rnE 'import net\.minecraft\.core\.registries\.BuiltInRegistries|new ResourceLocation\(' src/main/java; then
+            echo "::error::Deprecated on 1.20.1: use ForgeRegistries.<X> for keys and ids,"
+            echo "ResourceLocation.tryParse(...) (null on a malformed id) instead of the ctors,"
+            echo "and EntityType#is(TagKey) instead of enumerating getTags()/builtInRegistryHolder()."
+            echo "See docs/dev/接口契约.md section 8."
+            exit 1
+          fi
+
       - name: Guard - 1.20.1 tag folder spellings
         run: |
           # 1.20.5+ renamed the entity tag folder to the singular; a pack that copies the new path loads

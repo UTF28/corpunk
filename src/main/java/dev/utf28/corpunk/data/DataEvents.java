@@ -22,7 +22,7 @@ import java.util.List;
  * connected - and the person who needs to see {@code [CORPUNK-A0009]} is the one who just joined with a
  * half-written pack in {@code run/data/}.
  */
-@Mod.EventBusSubscriber(modid = CP.MODID)
+@Mod.EventBusSubscriber(modid = CP.MODID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class DataEvents {
 
     /** Enough to prove which file is wrong without burying the join message. */

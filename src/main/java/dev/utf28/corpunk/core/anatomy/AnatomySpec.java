@@ -27,6 +27,9 @@ public record AnatomySpec(int schemaVersion,
 
     public static final int CURRENT_SCHEMA = 1;
 
+    /** Locked to 1 voxel = 1/8 block by ADR-0002; mirrors {@code CP.DEFAULT_VOXELS_PER_BLOCK}. */
+    public static final int VOXELS_PER_BLOCK = 8;
+
     public AnatomySpec {
         entityTypes = entityTypes == null ? Set.of() : Set.copyOf(entityTypes);
         cavityConnectors = cavityConnectors == null ? List.of() : List.copyOf(cavityConnectors);

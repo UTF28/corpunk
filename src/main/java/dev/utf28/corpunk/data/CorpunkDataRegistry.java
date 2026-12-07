@@ -2,6 +2,7 @@ package dev.utf28.corpunk.data;
 
 import dev.utf28.corpunk.CP;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
+import dev.utf28.corpunk.core.anatomy.AnatomyText;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.shape.ShapeIndex;
 
@@ -209,36 +210,14 @@ public final class CorpunkDataRegistry {
     }
 
     /**
-     * Multi-line block for {@code /corpunk anatomy dump}. The shape digest is printed because it is the
+     * Multi-line block for {@code /corpunk debug data}. The shape digest is printed because it is the
      * only number that proves a client bake and a committed JSON file agree, and because "why does this
      * limb look generic" is almost always answered by the {@code MISSING} on the shape line.
      */
     public static String describe(String anatomyId) {
         AnatomySpec spec = anatomy(anatomyId);
-        if (spec == null) return "no corpunk anatomy for " + anatomyId;
-        StringBuilder sb = new StringBuilder(256);
-        sb.append("anatomy ").append(spec.id()).append('\n');
-        sb.append("  priority   = ").append(spec.priority())
-                .append("   target = ").append(spec.entityTypes())
-                .append(spec.tag() == null ? "" : " tag=" + spec.tag()).append('\n');
-        sb.append("  fallback   = ").append(spec.fallback() == null || spec.fallback().isBlank()
-                ? "(none)" : spec.fallback()).append('\n');
-        sb.append("  cavity     = ").append(spec.cavityWidth()).append('x').append(spec.cavityHeight())
-                .append('x').append(spec.cavityDepth()).append('\n');
-        List<AnatomySpec.LimbSpec> parts = spec.parts();
-        sb.append("  parts      = ").append(parts.size()).append('\n');
-        for (int i = 0; i < parts.size(); i++) {
-            AnatomySpec.LimbSpec p = parts.get(i);
-            LimbShape s = shape(p.shapeRef());
-            sb.append("    ").append(i).append(' ').append(p.socket().id()).append(" <- ")
-                    .append(p.limb().asString()).append("  shape=")
-                    .append(p.shapeRef().isEmpty() ? "(derived " + p.derive() + ")"
-                            : s == null ? "MISSING " + p.shapeRef() + " -> derived " + p.derive()
-                            : s.id() + " " + s.width() + "x" + s.height() + "x" + s.depth()
-                                    + " n=" + s.cellCount() + " digest=" + s.digest())
-                    .append('\n');
-        }
-        return sb.toString().trim();
+        return spec == null ? "no corpunk anatomy for " + anatomyId
+                : AnatomyText.block(spec, CorpunkDataRegistry::shape);
     }
 
     /** One line per table entry, for {@code /corpunk debug data}. */
