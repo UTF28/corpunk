@@ -13,6 +13,14 @@ public final class CP {
     /** NBT / wire format version for stored volume grids. */
     public static final int VOLUME_FORMAT_VERSION = 1;
 
+    /**
+     * NBT format version for a living entity's limb body ({@code corpunk_body}), and with it the layout the
+     * S2C sync message copies out of it. One number for both halves on purpose: the message <em>is</em> the
+     * saved document plus the host uuid, so a bump must move both or a client would decode a new body with
+     * old rules.
+     */
+    public static final int BODY_FORMAT_VERSION = 1;
+
     /** Namespace used for every logged validation issue, e.g. {@code [CORPUNK-A0009]}. */
     public static final String ISSUE_PREFIX = "CORPUNK";
 

@@ -49,6 +49,19 @@ public record AnatomySpec(int schemaVersion,
         return cavity.get(2);
     }
 
+    /**
+     * Reverse of {@link #bySocket}: where a limb of this type belongs on this body, or {@code null} when the
+     * anatomy has no place for it. Grafting needs the answer before it can mount anything, and asking the
+     * spec keeps the datapack the authority rather than a hardcoded table in the command layer.
+     */
+    public BodySocket socketFor(LimbId limb) {
+        if (limb == null) return null;
+        for (LimbSpec p : parts) {
+            if (p.limb() != null && p.limb().equals(limb)) return p.socket();
+        }
+        return null;
+    }
+
     public LimbSpec bySocket(BodySocket socket) {
         for (LimbSpec p : parts) {
             if (p.socket().equals(socket)) return p;

@@ -14,12 +14,17 @@ import dev.utf28.corpunk.anatomy.AnatomyDump;
 import dev.utf28.corpunk.anatomy.AnatomyIndex;
 import dev.utf28.corpunk.anatomy.EntityAnatomyProbe;
 import dev.utf28.corpunk.anatomy.LimbInstanceFactory;
+import dev.utf28.corpunk.body.BodyCaps;
+import dev.utf28.corpunk.body.GraftService;
 import dev.utf28.corpunk.body.HostAttributeSink;
+import dev.utf28.corpunk.body.ILimbBody;
+import dev.utf28.corpunk.body.LimbBody;
 import dev.utf28.corpunk.body.ModAttributesBridge;
 import dev.utf28.corpunk.client.render.ShapeBaker;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.attr.GraftMath;
 import dev.utf28.corpunk.core.attr.ModifierPlan;
+import dev.utf28.corpunk.core.limb.BodySocket;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
@@ -48,6 +53,7 @@ import net.minecraft.world.level.storage.LevelResource;
 import java.io.IOException;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CompletableFuture;
@@ -486,6 +492,8 @@ public final class CorpunkCommand {
         List<HostAttributeSink.Reading> rows = HostAttributeSink.read(living.getAttributes(),
                 living.getUUID(), ModAttributesBridge.INSTANCE.forgeKeys(), HostAttributeSink.REGISTRY);
         List<String> lines = new ArrayList<>();
+        ILimbBody body = BodyCaps.of(living);
+        lines.add(bodySummary(body));
         int ours = 0;
         for (HostAttributeSink.Reading row : rows) {
             lines.add(row.forgeKey() + (row.attached() ? "" : "  (not attached to this entity type)")
@@ -504,10 +512,14 @@ public final class CorpunkCommand {
     }
 
     /**
-     * Installs the limb in the target's main hand and nothing else, which is what makes this a check
-     * instead of a half-finished body: running it twice with the same item changes nothing, running it
-     * with a second item replaces the first, and {@code graft clear} returns every attribute to its base.
-     * C2 replaces this entry point with the real graft service; the sink call is already the final one.
+     * Mounts the limb in the target's main hand onto the socket its anatomy declares for that limb type, then
+     * recomputes the host from the whole body. That turns this command into a check of the storage path rather
+     * than only of the sink: running it twice with the same item is idempotent, a second limb replaces the one
+     * on its socket, the result survives a relog and a respawn, and {@code graft clear} takes limbs off instead
+     * of only deleting modifiers.
+     *
+     * <p>The item stays in the hand. Moving inventory is M2's rule (warn first, enforce later), and a command
+     * that silently ate an item would make the storage test destructive.
      */
     private static int graftHand(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack source = ctx.getSource();
@@ -519,8 +531,25 @@ public final class CorpunkCommand {
                     + " readable limb; try /corpunk limb give " + living.getScoreboardName() + " <limb>"));
             return 0;
         }
-        List<HostAttributeSink.Applied> applied = HostAttributeSink.apply(living.getAttributes(),
-                living.getUUID(), ModAttributesBridge.INSTANCE, List.of(held), HostAttributeSink.REGISTRY);
+        LimbBody body = BodyCaps.mutable(living);
+        if (body == null) {
+            source.sendFailure(Component.literal("this build could not read " + living.getName().getString()
+                    + "'s limb body; /corpunk stats " + living.getScoreboardName() + " says why"));
+            return 0;
+        }
+        AnatomyIndex.Result anatomy = EntityAnatomyProbe.detect(living);
+        BodySocket socket = anatomy.spec() == null ? null : anatomy.spec().socketFor(held.limbId());
+        if (socket == null) {
+            source.sendFailure(Component.literal(anatomy.entityTypeId() + " declares no socket for limb "
+                    + held.limbId().asString() + "; its sockets are " + socketNames(body.sockets())));
+            return 0;
+        }
+        if (!body.install(held, socket)) {
+            source.sendFailure(Component.literal(body.anatomyId() + " refused to mount " + socket + " - "
+                    + (body.isReadOnly() ? rejection(body) : "socket not declared")));
+            return 0;
+        }
+        List<HostAttributeSink.Applied> applied = GraftService.recompute(living, body);
         List<String> lines = new ArrayList<>();
         for (ModifierPlan plan : GraftMath.planFor(held, ModAttributesBridge.INSTANCE)) {
             lines.add(held.limbId().asString() + " " + plan.sourceKey() + " "
@@ -531,22 +560,65 @@ public final class CorpunkCommand {
             lines.add("wrote " + a.name() + " " + LimbDisplay.number(a.amount()) + " op" + a.operation()
                     + " uuid " + a.uuid());
         }
-        print(source, "grafted " + held.limbId().asString() + " (vitality "
-                + LimbDisplay.percent(held.vitality()) + ") onto " + living.getName().getString() + ":"
-                + " " + applied.size() + " modifier(s); transient, so a relog drops it until C2 stores the"
-                + " body", lines);
+        print(source, "grafted " + held.limbId().asString() + " onto " + socket + " of "
+                + living.getName().getString() + " (vitality " + LimbDisplay.percent(held.vitality())
+                + ", body rev " + body.revision() + "): " + applied.size() + " modifier(s), stored in"
+                + " corpunk_body so a relog keeps them", lines);
         return applied.size();
     }
 
+    /**
+     * Limbs first, modifiers second. Detaching is the path the surgery menu will use, and clearing only the
+     * attributes would leave a body whose tooltip still lists grafts with no numbers behind them.
+     */
     private static int graftClear(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack source = ctx.getSource();
         LivingEntity living = livingTarget(ctx);
         if (living == null) return 0;
-        int removed = HostAttributeSink.clear(living.getAttributes(), living.getUUID(),
-                ModAttributesBridge.INSTANCE.forgeKeys(), HostAttributeSink.REGISTRY);
-        source.sendSuccess(() -> Component.literal("removed " + removed + " corpunk modifier(s) from "
-                + living.getName().getString() + "; every attribute is back to its base value"), true);
+        LimbBody body = BodyCaps.mutable(living);
+        int detached = body == null ? 0 : body.detachAll();
+        int removed = GraftService.clear(living);
+        source.sendSuccess(() -> Component.literal("detached " + detached + " limb(s) and removed " + removed
+                + " corpunk modifier(s) from " + living.getName().getString()
+                + "; every attribute is back to its base value"), true);
         return removed;
+    }
+
+    /**
+     * The storage half of {@code /corpunk stats}: which anatomy the body came from, how many accepted edits it
+     * has seen, and what is mounted where. This is how the relog test is readable - a graft lost to a reload
+     * shows up as "rev 0, 0 of n socket(s) filled" while the attribute rows still show the modifier this tick
+     * wrote, and a body frozen by an unreadable tag says so instead of looking empty.
+     */
+    private static String bodySummary(@Nullable ILimbBody body) {
+        if (body == null) return "no limb body attached (only living entities carry one)";
+        List<String> mounted = new ArrayList<>();
+        for (BodySocket socket : body.sockets()) {
+            LimbInstance limb = body.at(socket);
+            if (limb != null) {
+                mounted.add(socket.id() + "=" + limb.limbId().asString() + " "
+                        + LimbDisplay.percent(limb.vitality()));
+            }
+        }
+        int credited = body.graftLimbs().size() - body.limbs().size();
+        return "body " + body.anatomyId() + " rev " + body.revision() + ", " + mounted.size() + " of "
+                + body.sockets().size() + " socket(s) filled: "
+                + (mounted.isEmpty() ? "(none)" : String.join(", ", mounted))
+                + (credited > 0 ? " | " + credited + " refused limb(s) still credited (N0009/N0005)" : "")
+                + (body.isReadOnly() ? " [READ-ONLY: " + rejection(body) + "]" : "")
+                + (body.issues().isEmpty() || body.isReadOnly() ? ""
+                : " | " + body.issues().size() + " issue(s), see the log");
+    }
+
+    private static String socketNames(Collection<BodySocket> sockets) {
+        List<String> out = new ArrayList<>();
+        for (BodySocket socket : sockets) out.add(socket.id());
+        return out.isEmpty() ? "(none)" : String.join(", ", out);
+    }
+
+    private static String rejection(ILimbBody body) {
+        ValidationIssue reject = body.rejectReason();
+        return reject == null ? "corpunk_body is unreadable" : reject.formatted();
     }
 
     /** null, with the failure already sent, when the named entity cannot carry limbs. */
