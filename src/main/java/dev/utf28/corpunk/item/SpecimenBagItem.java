@@ -32,6 +32,21 @@ import java.util.List;
  * because the storage <em>is</em> the tag.
  */
 public final class SpecimenBagItem extends Item {
+    @Override
+    public net.minecraft.world.InteractionResultHolder<net.minecraft.world.item.ItemStack> use(
+            net.minecraft.world.level.Level level, net.minecraft.world.entity.player.Player player,
+            net.minecraft.world.InteractionHand hand) {
+        net.minecraft.world.item.ItemStack stack = player.getItemInHand(hand);
+        if (level.isClientSide) {
+            return net.minecraft.world.InteractionResultHolder.success(stack);
+        }
+        // openMenu is server-only; a client-side call would race the menu id the server is about to assign.
+        if (player instanceof net.minecraft.server.level.ServerPlayer server) {
+            server.openMenu(new dev.utf28.corpunk.menu.VolumeMenu.Open(server));
+        }
+        return net.minecraft.world.InteractionResultHolder.success(stack);
+    }
+
 
     public SpecimenBagItem() {
         super(new Item.Properties().stacksTo(1).rarity(Rarity.UNCOMMON));

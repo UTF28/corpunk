@@ -29,6 +29,7 @@
   "item.corpunk.limb.right_arm": "Right Arm",
   "item.corpunk.limb.right_leg": "Right Leg",
   "item.corpunk.limb.torso": "Torso",
+  "container.corpunk.specimen_bag": "Specimen Bag - Loose Pile",
   "item.corpunk.specimen_bag": "Specimen Bag",
   "item.corpunk.specimen_bag.contents": "%s placed - %s unplaced",
   "item.corpunk.specimen_bag.corrupt": "Unreadable volume data",

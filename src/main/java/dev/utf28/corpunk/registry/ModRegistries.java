@@ -20,6 +20,7 @@ public final class ModRegistries {
     }
 
     public static void register(IEventBus modBus) {
+        ModMenus.register(modBus);
         ModItems.register(modBus);
         ModAttributes.register(modBus);
         ModCreativeTabs.register(modBus);
