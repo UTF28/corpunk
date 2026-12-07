@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:arm_right",
+  "voxels_per_block": 8,
+  "anchor": [1, 6, 1],
+  "layers": [
+    ["#.#", "###", "#.#", "#.#", ".#.", ".#.", ".#."],
+    ["#C#", "###", "###", "###", "#C#", "###", "#C#"],
+    ["#.#", "###", "#.#", "#.#", ".#.", ".#.", ".#."]
+  ],
+  "connectors": [
+    {
+      "id": "shoulder_r",
+      "cell": [1, 6, 1],
+      "normal": [0, 1, 0],
+      "bus": "NERVE",
+      "pin": "FEMALE",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:arm_bus"]
+    },
+    {
+      "id": "elbow_r",
+      "cell": [1, 2, 1],
+      "normal": [0, -1, 0],
+      "bus": "STRUCTURE",
+      "pin": "MALE",
+      "gauge": "corpunk:standard-8",
+      "channels": 1,
+      "tags": ["corpunk:arm_bus"]
+    },
+    {
+      "id": "brachial_r",
+      "cell": [1, 0, 1],
+      "normal": [0, -1, 0],
+      "bus": "VESSEL",
+      "pin": "FEMALE",
+      "gauge": "corpunk:standard-8",
+      "channels": 4,
+      "tags": ["corpunk:arm_bus"]
+    }
+  ],
+  "forbidden_orientations": [],
+  "derived_from": {
+    "entity_type": "minecraft:zombie",
+    "part": "right_arm",
+    "tool": "hand-authored M1 baseline; replaced by /corpunk shape bake in B4"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:zombie",
+  "priority": 10,
+  "target": {
+    "entity_types": ["minecraft:zombie", "minecraft:husk", "minecraft:zombie_villager"],
+    "tag": "#corpunk:undead_humanoid"
+  },
+  "fallback": "corpunk:generic_humanoid",
+  "cavity": {
+    "dims": [5, 8, 4],
+    "connectors": ["torso_core"]
+  },
+  "parts": [
+    {
+      "limb": "corpunk:left_arm",
+      "socket": "arm_l",
+      "shape": {
+        "ref": "corpunk:arm_left",
+        "derive": ["collision", "render_model"],
+        "voxels_per_block": 8
+      },
+      "model": { "vanilla": ["root.left_arm"], "geckolib": "left_arm" },
+      "hit_box": { "center": [-0.31, 1.28, 0.0], "radius": [0.16, 0.36, 0.16] },
+      "base_attributes": {
+        "corpunk:mass": 3.4,
+        "corpunk:nerve_density": 0.31,
+        "corpunk:vessel_caliber": 0.18,
+        "corpunk:mana_conduit": 0.22
+      },
+      "tags": ["corpunk:limb", "corpunk:arm", "corpunk:flesh", "corpunk:undead"],
+      "roll": { "mode": "fixed" }
+    },
+    {
+      "limb": "corpunk:right_arm",
+      "socket": "arm_r",
+      "shape": {
+        "ref": "corpunk:arm_right",
+        "derive": ["collision", "render_model"],
+        "voxels_per_block": 8
+      },
+      "model": { "vanilla": ["root.right_arm"], "geckolib": "right_arm" },
+      "hit_box": { "center": [0.31, 1.28, 0.0], "radius": [0.16, 0.36, 0.16] },
+      "base_attributes": {
+        "corpunk:mass": 3.4,
+        "corpunk:nerve_density": 0.31,
+        "corpunk:vessel_caliber": 0.18,
+        "corpunk:mana_conduit": 0.22
+      },
+      "tags": ["corpunk:limb", "corpunk:arm", "corpunk:flesh", "corpunk:undead"],
+      "roll": { "mode": "fixed" }
+    },
+    {
+      "limb": "corpunk:head",
+      "socket": "head",
+      "model": { "vanilla": ["root.head", "root.hat"], "geckolib": "head" },
+      "base_attributes": {
+        "corpunk:mass": 2.4,
+        "corpunk:nerve_density": 0.88,
+        "corpunk:vessel_caliber": 0.4,
+        "corpunk:mana_conduit": 0.6
+      },
+      "tags": ["corpunk:limb", "corpunk:flesh", "corpunk:sensitive", "corpunk:undead"],
+      "roll": {
+        "mode": "fixed",
+        "seed_key": "corpunk:undead_skull",
+        "bounds": { "corpunk:mana_conduit": [0.4, 0.9] }
+      }
+    }
+  ]
+}

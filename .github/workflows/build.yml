@@ -32,10 +32,23 @@ jobs:
 
       - name: Guard - no APIs that do not exist on 1.20.1
         run: |
-          if grep -rnE 'IEntityWithComplexSpawn|wasDeath\(\)|isOriginal\(\)|PayloadRegistrar|RegisterPayloadHandlerEvent|data_component|DataComponentType|IModelTransformer|TooltipContext' src/main/java; then
+          if grep -rnE 'IEntityWithComplexSpawn|wasDeath\(\)|isOriginal\(\)|PayloadRegistrar|RegisterPayloadHandlerEvent|data_component|DataComponentType|IModelTransformer|TooltipContext|JsonDataLoader|RegisterReloadListenerEvent|ShortDataSlot|INamedMenuProvider' src/main/java; then
             echo "::error::Those APIs are 1.20.4+/NeoForge. On 1.20.1 use IEntityAdditionalSpawnData,"
             echo "PlayerEvent.Clone#isWasDeath(), SimpleChannel, NBT, and appendHoverText(.., Level, ..) instead."
+            echo "Data loads through SimpleJsonResourceReloadListener + AddReloadListenerEvent; menus use"
+            echo "ContainerData (shorts) instead of ShortDataSlot."
             echo "See docs/dev/接口契约.md."
+            exit 1
+          fi
+
+      - name: Guard - 1.20.1 tag folder spellings
+        run: |
+          # 1.20.5+ renamed the entity tag folder to the singular; a pack that copies the new path loads
+          # "successfully" with the tag silently empty, which is worse than a crash.
+          if grep -rnE 'tags/(block|fluid|game_event|entity_type|item)/' src/main/resources src/generated/resources 2>/dev/null; then
+            echo "::error::1.20.1 TagManager uses the PLURAL folder for these registries:"
+            echo "tags/blocks, tags/entity_types, tags/fluids, tags/game_events, tags/items."
+            echo "Other registries fall back to tags/<registry path>. See docs/dev/数据格式.md."
             exit 1
           fi
 
