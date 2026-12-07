@@ -135,6 +135,18 @@ jobs:
       - name: Assemble and test
         run: ./gradlew build test --stacktrace
 
+      # ADR-0007 makes src/generated/resources the only home for shipped data, so a PR that edits a
+      # provider without rerunning datagen (or hand-edits a generated file) has to fail here.
+      # git status --porcelain also catches files that exist only on disk, which `git diff` would miss.
+      - name: Guard - shipped data is datagen output
+        run: |
+          ./gradlew runData --stacktrace
+          if [ -n "$(git status --porcelain -- src/generated/resources)" ]; then
+            echo "::error::src/generated/resources does not match the providers. Run ./gradlew runData and commit the result."
+            git status --porcelain -- src/generated/resources
+            exit 1
+          fi
+
       - name: Upload jar
         uses: actions/upload-artifact@v4
         with:

@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:arm_left",
+  "voxels_per_block": 8,
+  "anchor": [1, 6, 1],
+  "layers": [
+    [
+      "#.#",
+      "###",
+      "#.#",
+      "#.#",
+      ".#.",
+      ".#.",
+      ".#."
+    ],
+    [
+      "#C#",
+      "###",
+      "###",
+      "###",
+      "#C#",
+      "###",
+      "#C#"
+    ],
+    [
+      "#.#",
+      "###",
+      "#.#",
+      "#.#",
+      ".#.",
+      ".#.",
+      ".#."
+    ]
+  ],
+  "connectors": [
+    {
+      "id": "brachial_l",
+      "cell": [1, 0, 1],
+      "normal": [0, -1, 0],
+      "bus": "vessel",
+      "pin": "male",
+      "gauge": "corpunk:standard-8",
+      "channels": 4,
+      "tags": ["corpunk:arm_bus"]
+    },
+    {
+      "id": "elbow_l",
+      "cell": [1, 2, 1],
+      "normal": [0, -1, 0],
+      "bus": "structure",
+      "pin": "female",
+      "gauge": "corpunk:standard-8",
+      "channels": 1,
+      "tags": ["corpunk:arm_bus"]
+    },
+    {
+      "id": "shoulder_l",
+      "cell": [1, 6, 1],
+      "normal": [0, 1, 0],
+      "bus": "nerve",
+      "pin": "male",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:arm_bus"]
+    }
+  ],
+  "forbidden_orientations": [],
+  "derived_from": {
+      "entity_type": "minecraft:zombie",
+      "part": "left_arm",
+      "tool": "datagen"
+  }
+}

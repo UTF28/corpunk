@@ -1,0 +1,211 @@
+package dev.utf28.corpunk.datagen;
+
+import dev.utf28.corpunk.core.anatomy.AnatomySpec;
+import dev.utf28.corpunk.core.anatomy.FallbackFactory;
+import dev.utf28.corpunk.core.decay.DecayModel;
+import dev.utf28.corpunk.core.limb.LimbDisplay;
+import dev.utf28.corpunk.core.limb.LimbId;
+import net.minecraft.data.CachedOutput;
+import net.minecraft.data.PackOutput;
+import dev.utf28.corpunk.util.JsonText;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.concurrent.CompletableFuture;
+
+/**
+ * Both language files, from one table, in one pass.
+ *
+ * <p>Hand-written lang files drift in the same three ways every time: a key lands in {@code en_us} and
+ * never in {@code zh_cn}, the two files disagree about how many {@code %s} a line takes, and code starts
+ * asking for a key nobody added. Writing one row per key in one table makes the first two impossible and
+ * the third is caught by {@code LangSyncTest}, which scans the sources for the keys the code spells.
+ *
+ * <p>The limb, attribute and stage rows are not typed out here - they are read back from
+ * {@link BuiltInAnatomies} and {@link DecayModel.Stage}, so growing the body plans means datagen refuses
+ * to run until each new part has a Chinese and an English name. That is the point: an untranslated key
+ * prints its own name in a tooltip, which looks like a broken mod rather than a missing line.
+ */
+final class CorpunkLangProvider extends CorpunkDataProvider {
+
+    static final String ZH = "zh_cn";
+    static final String EN = "en_us";
+    private static final List<String> LOCALES = List.of(ZH, EN);
+
+    /** The lines no data file implies: item names, the two item bodies and the shared tooltip labels. */
+    private static final Map<String, String[]> FIXED = fixed();
+
+    /** Path of a {@code corpunk} limb, e.g. {@code left_arm}, to its display name in each language. */
+    private static final Map<String, String[]> LIMB_NAMES = limbNames();
+
+    /** Path of a {@code corpunk} attribute, e.g. {@code mass}, to a tooltip line in each language. */
+    private static final Map<String, String[]> ATTRIBUTE_NAMES = attributeNames();
+
+    CorpunkLangProvider(PackOutput output) {
+        super(output);
+    }
+
+    @Override
+    public String getName() {
+        return "CorpunkLang";
+    }
+
+    @Override
+    public CompletableFuture<?> run(CachedOutput cache) {
+        Map<String, String[]> table = build();
+        Map<Path, String> out = files();
+        for (String locale : LOCALES) {
+            out.put(asset("lang", locale + ".json"), render(locale, table));
+        }
+        return write(cache, out);
+    }
+
+    /**
+     * Key to {@code {zh, en}}, sorted by key so the file bytes depend on the table and not on hashing.
+     */
+    static Map<String, String[]> build() {
+        Map<String, String[]> table = new TreeMap<>(FIXED);
+        for (LimbId limb : namedLimbs()) {
+            String key = LimbDisplay.nameKey(limb);
+            String[] names = LIMB_NAMES.get(limb.path());
+            if (names == null) {
+                throw new IllegalStateException("limb " + limb.asString() + " has no display name; add it"
+                        + " to CorpunkLangProvider.limbNames in both languages");
+            }
+            put(table, key, names);
+        }
+        for (String attribute : namedAttributes()) {
+            LimbId id = LimbId.parse(attribute);
+            String[] lines = ATTRIBUTE_NAMES.get(id.path());
+            if (lines == null) {
+                throw new IllegalStateException("attribute " + attribute + " has no tooltip line; add it to"
+                        + " CorpunkLangProvider.attributeNames in both languages");
+            }
+            put(table, LimbDisplay.attributeKey(attribute), lines);
+        }
+        for (DecayModel.Stage stage : DecayModel.Stage.values()) {
+            String key = LimbDisplay.STAGE_PREFIX + stage.name().toLowerCase(Locale.ROOT);
+            if (!table.containsKey(key)) {
+                throw new IllegalStateException("decay stage " + stage + " is not named in the lang table");
+            }
+        }
+        return table;
+    }
+
+    private static void put(Map<String, String[]> table, String key, String[] both) {
+        if (both.length != 2) {
+            throw new IllegalStateException(key + " needs a Chinese and an English row");
+        }
+        if (count(both[0], "%s") != count(both[1], "%s")) {
+            throw new IllegalStateException(key + " disagrees about its argument count: "
+                    + both[0] + " / " + both[1]);
+        }
+        table.put(key, both);
+    }
+
+    /** Every limb a player could ever hold: the authored specs plus each procedural body plan. */
+    static Set<LimbId> namedLimbs() {
+        Set<LimbId> limbs = new TreeSet<>();
+        for (AnatomySpec spec : BuiltInAnatomies.all()) {
+            for (AnatomySpec.LimbSpec part : spec.parts()) limbs.add(part.limb());
+        }
+        for (FallbackFactory.Box box : List.of(FallbackFactory.Box.of(0.6, 1.9, 0.6),
+                FallbackFactory.Box.of(1.6, 1.4, 1.6), FallbackFactory.Box.of(1.6, 0.4, 1.6))) {
+            AnatomySpec procedural = FallbackFactory.procedural("corpunk:probe", box, 16);
+            for (AnatomySpec.LimbSpec part : procedural.parts()) limbs.add(part.limb());
+        }
+        return limbs;
+    }
+
+    /** Attribute ids the built-in bodies roll, which is the set a tooltip can name. */
+    static Set<String> namedAttributes() {
+        Set<String> attributes = new TreeSet<>();
+        for (AnatomySpec spec : BuiltInAnatomies.all()) {
+            for (AnatomySpec.LimbSpec part : spec.parts()) attributes.addAll(part.baseAttributes().keySet());
+        }
+        for (FallbackFactory.Box box : List.of(FallbackFactory.Box.of(0.6, 1.9, 0.6),
+                FallbackFactory.Box.of(1.6, 1.4, 1.6), FallbackFactory.Box.of(1.6, 0.4, 1.6))) {
+            for (AnatomySpec.LimbSpec part
+                    : FallbackFactory.procedural("corpunk:probe", box, 16).parts()) {
+                attributes.addAll(part.baseAttributes().keySet());
+            }
+        }
+        return attributes;
+    }
+
+    private static String render(String locale, Map<String, String[]> table) {
+        int column = LOCALES.indexOf(locale);
+        List<String> entries = new ArrayList<>(table.size());
+        for (Map.Entry<String, String[]> line : table.entrySet()) {
+            entries.add(JsonText.entry(1, JsonText.string(line.getKey()) + ": "
+                    + JsonText.string(line.getValue()[column])));
+        }
+        return "{\n" + String.join(",\n", entries) + "\n}\n";
+    }
+
+    private static int count(String haystack, String needle) {
+        int at = 0;
+        int found = 0;
+        while ((at = haystack.indexOf(needle, at)) >= 0) {
+            found++;
+            at += needle.length();
+        }
+        return found;
+    }
+
+    private static Map<String, String[]> fixed() {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        out.put("item.corpunk.specimen_bag", row("标本袋", "Specimen Bag"));
+        out.put("item.corpunk.specimen_bag.grid", row("内腔 %sx%sx%s", "Cavity %sx%sx%s"));
+        out.put("item.corpunk.specimen_bag.contents", row("已拼装 %s 件 · 待处理 %s 件", "%s placed - %s unplaced"));
+        out.put("item.corpunk.specimen_bag.corrupt", row("无法读取的体积数据", "Unreadable volume data"));
+        out.put("item.corpunk.limb", row("空标本", "Empty Specimen"));
+        out.put(LimbDisplay.NAME_PREFIX + "empty", row("这件物品上还没有肢体数据", "This item carries no limb yet"));
+        out.put(LimbDisplay.NAME_PREFIX + "corrupt",
+                row("肢体数据损坏，无法解读", "Limb data is corrupt and cannot be read"));
+        out.put(LimbDisplay.TOOLTIP_PREFIX + "origin", row("来源：%s", "From: %s"));
+        out.put(LimbDisplay.TOOLTIP_PREFIX + "vitality", row("活力 %s %s", "Vitality %s %s"));
+        out.put(LimbDisplay.TOOLTIP_PREFIX + "quality", row("品质 %s", "Quality %s"));
+        out.put(LimbDisplay.TOOLTIP_PREFIX + "shape", row("形状：%s", "Shape: %s"));
+        out.put(LimbDisplay.STAGE_PREFIX + "fresh", row("新鲜", "Fresh"));
+        out.put(LimbDisplay.STAGE_PREFIX + "wilting", row("萎缩", "Wilting"));
+        out.put(LimbDisplay.STAGE_PREFIX + "spoiled", row("腐败", "Spoiled"));
+        out.put(LimbDisplay.STAGE_PREFIX + "desiccated", row("干尸化", "Desiccated"));
+        return out;
+    }
+
+    private static Map<String, String[]> limbNames() {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        out.put("head", row("头颅", "Head"));
+        out.put("torso", row("躯干", "Torso"));
+        out.put("left_arm", row("左臂", "Left Arm"));
+        out.put("right_arm", row("右臂", "Right Arm"));
+        out.put("left_leg", row("左腿", "Left Leg"));
+        out.put("right_leg", row("右腿", "Right Leg"));
+        out.put("front_left_leg", row("左前腿", "Front Left Leg"));
+        out.put("front_right_leg", row("右前腿", "Front Right Leg"));
+        out.put("back_left_leg", row("左后腿", "Hind Left Leg"));
+        out.put("back_right_leg", row("右后腿", "Hind Right Leg"));
+        return out;
+    }
+
+    private static Map<String, String[]> attributeNames() {
+        Map<String, String[]> out = new LinkedHashMap<>();
+        out.put("mass", row("质量 %s", "Mass %s"));
+        out.put("nerve_density", row("神经密度 %s", "Nerve density %s"));
+        out.put("vessel_caliber", row("血管口径 %s", "Vessel caliber %s"));
+        out.put("mana_conduit", row("魔力导通 %s", "Mana conduit %s"));
+        return out;
+    }
+
+    private static String[] row(String zh, String en) {
+        return new String[]{zh, en};
+    }
+}

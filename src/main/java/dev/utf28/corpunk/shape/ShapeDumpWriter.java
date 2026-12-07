@@ -7,6 +7,7 @@ import dev.utf28.corpunk.core.volume.ConnectorCell;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.ShapeParser;
 import dev.utf28.corpunk.core.volume.Voxel;
+import dev.utf28.corpunk.util.JsonText;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -133,11 +134,11 @@ public final class ShapeDumpWriter {
 
     /** A {@code "key": value} line at the given depth, without a trailing comma. */
     private static String entry(int depth, String body) {
-        return indent(depth) + body;
+        return JsonText.entry(depth, body);
     }
 
     private static String indent(int depth) {
-        return " ".repeat(depth * 2);
+        return JsonText.indent(depth);
     }
 
     private static String inline(TreeSet<String> values) {
@@ -153,25 +154,7 @@ public final class ShapeDumpWriter {
 
     /** Hand-rolled so the bytes never depend on a JSON library's escaping or number formatting. */
     private static String string(String raw) {
-        if (raw == null) return "null";
-        StringBuilder sb = new StringBuilder(raw.length() + 8);
-        sb.append('"');
-        for (int i = 0; i < raw.length(); i++) {
-            char c = raw.charAt(i);
-            switch (c) {
-                case '"' -> sb.append("\\\"");
-                case '\\' -> sb.append("\\\\");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                case '\t' -> sb.append("\\t");
-                default -> {
-                    if (c < 0x20) sb.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
-                    else sb.append(c);
-                }
-            }
-        }
-        sb.append('"');
-        return sb.toString();
+        return JsonText.string(raw);
     }
 
     /** {@code data/corpunk/limb_shape/<namespace>/<path>.json}, the location {@code ShapeLoader} scans. */
@@ -213,6 +196,11 @@ public final class ShapeDumpWriter {
      * than by assuming a depth. The walk is bounded - several levels above a server folder is the
      * operator's home directory, and a bake written there would be silently wrong.
      *
+     * <p>The checkout's data home is the generated tree (ADR-0007): {@code src/main/resources} holds no
+     * shipped JSON any more, so a dump written there would be invisible to {@code processResources} and
+     * rejected by {@code LangSyncTest}. A clean tree that never ran {@code runData} is still recognised, by
+     * its {@code mods.toml}, and {@link #write} makes the folder it needs.
+     *
      * <p>Anywhere else, the world's own datapack folder is the only place the next {@code /reload} will
      * actually look.
      *
@@ -222,8 +210,10 @@ public final class ShapeDumpWriter {
     public static Path suggestRoot(Path gameDir, Path datapackDir) {
         Path walk = gameDir;
         for (int up = 0; walk != null && up < PROJECT_WALK_UP; up++) {
-            Path resources = walk.resolve("src").resolve("main").resolve("resources").resolve("data");
-            if (Files.isDirectory(resources)) return resources;
+            Path data = walk.resolve("src").resolve("generated").resolve("resources").resolve("data");
+            Path manifest = walk.resolve("src").resolve("main").resolve("resources").resolve("META-INF")
+                    .resolve("mods.toml");
+            if (Files.isDirectory(data) || Files.isRegularFile(manifest)) return data;
             walk = walk.getParent();
         }
         if (datapackDir != null) return datapackDir.resolve("corpunk_bake").resolve("data");

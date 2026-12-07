@@ -45,7 +45,8 @@ class AnatomyIndexTest {
     private static final FallbackFactory.Box HUMANOID = FallbackFactory.Box.of(0.6, 1.9, 0.6);
     private static final FallbackFactory.Box QUADRUPED = FallbackFactory.Box.of(0.9, 1.4, 0.9);
     private static final int MAX_EDGE = 16;
-    private static final Path DATA = Path.of("src", "main", "resources", "data", "corpunk");
+    /** The shipped data lives in the datagen tree since B5, and this test reads the committed bytes. */
+    private static final Path DATA = Path.of("src", "generated", "resources", "data", "corpunk");
 
     private Map<String, List<String>> tagsByEntity = Map.of();
 

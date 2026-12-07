@@ -17,6 +17,19 @@ base.archivesName = mod_id
 // Mojang ships Java 17 to end users in 1.18+, so your mod should target Java 17.
 java.toolchain.languageVersion = JavaLanguageVersion.of(17)
 
+// src/generated/resources is datagen-owned: every file there comes from a provider registered in
+// CorpunkDatagen, so the tree is merged into the mod's resources rather than hand-edited. Merging is
+// what makes a regenerated shape load in dev without a manual copy, and it is why nothing may be added
+// there by hand. pack.mcmeta stays in src/main/resources because processResources expands ${mod_id}
+// into it; a generated copy would collide with it. See docs/adr/0007.
+sourceSets {
+    main {
+        resources {
+            srcDir 'src/generated/resources'
+        }
+    }
+}
+
 println "Java: ${providers.systemProperty('java.version').get()}, " +
         "JVM: ${providers.systemProperty('java.vm.version').get()} (${providers.systemProperty('java.vendor').get()}), " +
         "Arch: ${providers.systemProperty('os.arch').get()}"

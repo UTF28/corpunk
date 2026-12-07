@@ -149,10 +149,11 @@ class ShapeDumpWriterTest {
     @Test
     void suggestRootFindsTheDevWorkspaceFirst(@TempDir Path tmp) throws IOException {
         Path project = tmp.resolve("corpunk");
-        Files.createDirectories(project.resolve("src/main/resources/data"));
-        Path save = project.resolve("run").resolve("saves").resolve("New World");
-        assertEquals(project.resolve("src/main/resources/data"),
-                ShapeDumpWriter.suggestRoot(save, save.resolve("datapacks")));
+        Files.createDirectories(project.resolve("src/main/resources/META-INF"));
+        Files.writeString(project.resolve("src/main/resources/META-INF/mods.toml"), "modId=\"corpunk\"\n");
+        assertEquals(project.resolve("src/generated/resources/data"),
+                ShapeDumpWriter.suggestRoot(project.resolve("run/saves/New World"),
+                        project.resolve("run/saves/New World/datapacks")));
 
         Path world = tmp.resolve("server/world");
         assertEquals(world.resolve("datapacks/corpunk_bake/data"),
@@ -163,8 +164,8 @@ class ShapeDumpWriterTest {
     /** Four directories up is still this checkout; five is somebody else's folder and must be ignored. */
     @Test
     void theDevLookupDoesNotClimbForever(@TempDir Path tmp) throws IOException {
-        Files.createDirectories(tmp.resolve("src/main/resources/data"));
-        assertEquals(tmp.resolve("src/main/resources/data"),
+        Files.createDirectories(tmp.resolve("src/generated/resources/data"));
+        assertEquals(tmp.resolve("src/generated/resources/data"),
                 ShapeDumpWriter.suggestRoot(tmp.resolve("a/b/c"), null));
         assertEquals(tmp.resolve("a/b/c/d/corpunk/bake/data"),
                 ShapeDumpWriter.suggestRoot(tmp.resolve("a/b/c/d"), null));

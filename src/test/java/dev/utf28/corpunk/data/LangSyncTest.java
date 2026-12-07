@@ -37,9 +37,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 class LangSyncTest {
 
-    private static final Path LANG = Path.of("src", "main", "resources", "assets", "corpunk", "lang");
+    /**
+     * B5 moved the shipped data behind datagen, so the files these checks read are generated ones. Reading
+     * them off disk rather than the classpath is what lets the test see a key that no provider emits.
+     */
+    private static final Path LANG = Path.of("src", "generated", "resources", "assets", "corpunk", "lang");
     private static final Path SRC = Path.of("src", "main", "java");
-    private static final Path DATA = Path.of("src", "main", "resources", "data", "corpunk");
+    private static final Path DATA = Path.of("src", "generated", "resources", "data", "corpunk");
+    private static final Path AUTHORED = Path.of("src", "main", "resources");
     private static final List<String> FILES = List.of("zh_cn.json", "en_us.json");
 
     private static final Pattern TRANSLATABLE =
@@ -52,6 +57,27 @@ class LangSyncTest {
         for (String file : FILES) {
             assertTrue(Files.isRegularFile(LANG.resolve(file)), "missing " + file);
         }
+    }
+
+    /**
+     * A second copy of a shipped file under {@code src/main/resources} would either break the resource merge
+     * or silently win over the generated one, depending on source-set order. Only the code-side tables in
+     * {@code datagen/} may decide this data now.
+     */
+    @Test
+    void theAuthoredTreeHoldsNoShippedData() throws IOException {
+        List<String> found = new ArrayList<>();
+        for (String folder : List.of("assets/corpunk/lang", "data/corpunk/anatomy",
+                "data/corpunk/limb_shape", "data/corpunk/tags")) {
+            Path root = AUTHORED.resolve(folder);
+            if (!Files.isDirectory(root)) continue;
+            try (Stream<Path> files = Files.walk(root)) {
+                files.filter(p -> p.toString().endsWith(".json"))
+                        .forEach(p -> found.add(root.relativize(p).toString().replace('\\', '/')));
+            }
+        }
+        assertEquals(List.of(), found,
+                "these belong in src/generated/resources, where datagen owns them: " + found);
     }
 
     @Test

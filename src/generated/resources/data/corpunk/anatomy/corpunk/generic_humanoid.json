@@ -3,7 +3,6 @@
   "id": "corpunk:generic_humanoid",
   "priority": 100,
   "target": {
-    "entity_types": [],
     "tag": "#corpunk:humanoid"
   },
   "cavity": {
@@ -14,86 +13,128 @@
     {
       "limb": "corpunk:head",
       "socket": "head",
-      "model": { "vanilla": ["root.head", "root.hat"] },
-      "hit_box": { "center": [0.0, 1.7, 0.0], "radius": [0.2, 0.2, 0.2] },
+      "model": {
+        "vanilla": ["root.head", "root.hat"]
+      },
+      "hit_box": {
+        "center": [0.0, 1.7, 0.0],
+        "radius": [0.2, 0.2, 0.2]
+      },
       "base_attributes": {
         "corpunk:mass": 2.4,
         "corpunk:nerve_density": 0.95,
         "corpunk:vessel_caliber": 0.55,
         "corpunk:mana_conduit": 0.35
       },
-      "tags": ["corpunk:limb", "corpunk:flesh", "corpunk:sensitive"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:flesh", "corpunk:limb", "corpunk:sensitive"],
+      "roll": {
+        "mode": "fixed"
+      }
     },
     {
       "limb": "corpunk:torso",
       "socket": "torso",
-      "model": { "vanilla": ["root.body"] },
-      "hit_box": { "center": [0.0, 1.0, 0.0], "radius": [0.3, 0.45, 0.2] },
+      "model": {
+        "vanilla": ["root.body"]
+      },
+      "hit_box": {
+        "center": [0.0, 1.0, 0.0],
+        "radius": [0.3, 0.45, 0.2]
+      },
       "base_attributes": {
         "corpunk:mass": 14.0,
         "corpunk:nerve_density": 0.6,
         "corpunk:vessel_caliber": 0.9,
         "corpunk:mana_conduit": 0.2
       },
-      "tags": ["corpunk:limb", "corpunk:flesh", "corpunk:core"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:core", "corpunk:flesh", "corpunk:limb"],
+      "roll": {
+        "mode": "fixed"
+      }
     },
     {
       "limb": "corpunk:left_arm",
       "socket": "arm_l",
-      "model": { "vanilla": ["root.left_arm"] },
-      "hit_box": { "center": [-0.31, 1.28, 0.0], "radius": [0.16, 0.36, 0.16] },
+      "model": {
+        "vanilla": ["root.left_arm"]
+      },
+      "hit_box": {
+        "center": [-0.31, 1.28, 0.0],
+        "radius": [0.16, 0.36, 0.16]
+      },
       "base_attributes": {
         "corpunk:mass": 3.1,
         "corpunk:nerve_density": 0.42,
         "corpunk:vessel_caliber": 0.3,
         "corpunk:mana_conduit": 0.05
       },
-      "tags": ["corpunk:limb", "corpunk:arm", "corpunk:flesh"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:arm", "corpunk:flesh", "corpunk:limb"],
+      "roll": {
+        "mode": "fixed"
+      }
     },
     {
       "limb": "corpunk:right_arm",
       "socket": "arm_r",
-      "model": { "vanilla": ["root.right_arm"] },
-      "hit_box": { "center": [0.31, 1.28, 0.0], "radius": [0.16, 0.36, 0.16] },
+      "model": {
+        "vanilla": ["root.right_arm"]
+      },
+      "hit_box": {
+        "center": [0.31, 1.28, 0.0],
+        "radius": [0.16, 0.36, 0.16]
+      },
       "base_attributes": {
         "corpunk:mass": 3.1,
         "corpunk:nerve_density": 0.42,
         "corpunk:vessel_caliber": 0.3,
         "corpunk:mana_conduit": 0.05
       },
-      "tags": ["corpunk:limb", "corpunk:arm", "corpunk:flesh"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:arm", "corpunk:flesh", "corpunk:limb"],
+      "roll": {
+        "mode": "fixed"
+      }
     },
     {
       "limb": "corpunk:left_leg",
       "socket": "leg_l",
-      "model": { "vanilla": ["root.left_leg"] },
-      "hit_box": { "center": [-0.12, 0.38, 0.0], "radius": [0.16, 0.38, 0.16] },
+      "model": {
+        "vanilla": ["root.left_leg"]
+      },
+      "hit_box": {
+        "center": [-0.12, 0.38, 0.0],
+        "radius": [0.16, 0.38, 0.16]
+      },
       "base_attributes": {
         "corpunk:mass": 4.6,
         "corpunk:nerve_density": 0.5,
         "corpunk:vessel_caliber": 0.4,
         "corpunk:mana_conduit": 0.05
       },
-      "tags": ["corpunk:limb", "corpunk:leg", "corpunk:flesh"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:flesh", "corpunk:leg", "corpunk:limb"],
+      "roll": {
+        "mode": "fixed"
+      }
     },
     {
       "limb": "corpunk:right_leg",
       "socket": "leg_r",
-      "model": { "vanilla": ["root.right_leg"] },
-      "hit_box": { "center": [0.12, 0.38, 0.0], "radius": [0.16, 0.38, 0.16] },
+      "model": {
+        "vanilla": ["root.right_leg"]
+      },
+      "hit_box": {
+        "center": [0.12, 0.38, 0.0],
+        "radius": [0.16, 0.38, 0.16]
+      },
       "base_attributes": {
         "corpunk:mass": 4.6,
         "corpunk:nerve_density": 0.5,
         "corpunk:vessel_caliber": 0.4,
         "corpunk:mana_conduit": 0.05
       },
-      "tags": ["corpunk:limb", "corpunk:leg", "corpunk:flesh"],
-      "roll": { "mode": "fixed" }
+      "tags": ["corpunk:flesh", "corpunk:leg", "corpunk:limb"],
+      "roll": {
+        "mode": "fixed"
+      }
     }
   ]
-}
+  }

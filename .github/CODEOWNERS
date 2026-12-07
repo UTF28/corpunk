@@ -11,6 +11,9 @@
 /src/main/java/dev/utf28/corpunk/shape/         @LimDN
 /src/main/java/dev/utf28/corpunk/data/          @LimDN
 /src/main/java/dev/utf28/corpunk/datagen/       @LimDN
+# The shipped data is datagen's product (ADR-0007), so it carries both owners: the generator's author and
+# the release owner, because these bytes are what a server actually loads.
+/src/generated/resources/                       @LimDN @UTF28
 /src/main/java/dev/utf28/corpunk/core/attr/     @LimDN
 /src/main/java/dev/utf28/corpunk/body/          @LimDN
 /src/main/java/dev/utf28/corpunk/corpse/        @LimDN

@@ -47,7 +47,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class LimbInstanceFactoryTest {
 
     private static final int MAX_EDGE = 16;
-    private static final Path DATA = Path.of("src", "main", "resources", "data", "corpunk");
+    /** The shipped data lives in the datagen tree since B5, and this test reads the committed bytes. */
+    private static final Path DATA = Path.of("src", "generated", "resources", "data", "corpunk");
     private static final FallbackFactory.Box HUMANOID = FallbackFactory.Box.of(0.6, 1.9, 0.6);
 
     /** The tag the shipped zombie spec targets; tag membership itself is B2's test to prove. */
