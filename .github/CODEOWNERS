@@ -1,0 +1,32 @@
+# Directory ownership. A missing owner is a CI warning, not a suggestion.
+# Track A (volume/limb/packing/GUI) and track D (render) -> UTF28 by default.
+# Track B (anatomy/data/shape-bake/datagen) and track C (attributes/corpse/network) -> LimDN by default.
+
+/src/main/java/dev/utf28/corpunk/core/volume/   @UTF28
+/src/main/java/dev/utf28/corpunk/menu/          @UTF28
+/src/main/java/dev/utf28/corpunk/client/        @UTF28
+/src/main/java/dev/utf28/corpunk/core/anatomy/  @LimDN
+/src/main/java/dev/utf28/corpunk/anatomy/       @LimDN
+/src/main/java/dev/utf28/corpunk/shape/         @LimDN
+/src/main/java/dev/utf28/corpunk/data/          @LimDN
+/src/main/java/dev/utf28/corpunk/datagen/       @LimDN
+/src/main/java/dev/utf28/corpunk/core/attr/     @LimDN
+/src/main/java/dev/utf28/corpunk/body/          @LimDN
+/src/main/java/dev/utf28/corpunk/corpse/        @LimDN
+/src/main/java/dev/utf28/corpunk/net/           @LimDN
+/src/main/java/dev/utf28/corpunk/item/          @LimDN
+/src/main/java/dev/utf28/corpunk/command/       @LimDN
+/src/main/java/dev/utf28/corpunk/util/          @UTF28
+
+# Contracts need both approvals (branch: contract/*).
+/src/main/java/dev/utf28/corpunk/core/          @UTF28 @LimDN
+/src/main/java/dev/utf28/corpunk/volume/        @UTF28 @LimDN
+/src/main/java/dev/utf28/corpunk/registry/      @UTF28 @LimDN
+/src/main/java/dev/utf28/corpunk/CP.java        @UTF28 @LimDN
+/src/main/java/dev/utf28/corpunk/Corpunk.java   @UTF28 @LimDN
+/build.gradle                                   @UTF28 @LimDN
+/gradle.properties                              @UTF28 @LimDN
+/src/main/resources/META-INF/mods.toml          @UTF28 @LimDN
+/.github/                                       @UTF28 @LimDN
+/docs/                                          @UTF28 @LimDN
+*                                               @UTF28

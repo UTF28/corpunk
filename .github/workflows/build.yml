@@ -1,0 +1,147 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: [17, 25]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Guards first: they are cheap and they catch the two mistakes most likely to come
+      # from copy-pasting a community 1.20.1 tutorial into this repo.
+      - name: Guard - ForgeGradle 7 syntax only
+        run: |
+          if grep -nE '\[6\.0|fg\.deobf|parchmentmc\.librarian' build.gradle settings.gradle gradle.properties; then
+            echo "::error::This project builds with ForgeGradle 7 + Gradle 9.8 (see docs/adr/0001)."
+            echo "Community 1.20.1 examples use FG6: minecraft '...' -> implementation minecraft.dependency(...),"
+            echo "fg.deobf(...) -> renamer.dependency(...), and the Librarian plugin is not needed."
+            exit 1
+          fi
+
+      - name: Guard - no APIs that do not exist on 1.20.1
+        run: |
+          if grep -rnE 'IEntityWithComplexSpawn|wasDeath\(\)|isOriginal\(\)|PayloadRegistrar|RegisterPayloadHandlerEvent|data_component|DataComponentType|IModelTransformer' src/main/java; then
+            echo "::error::Those APIs are 1.20.4+/NeoForge. On 1.20.1 use IEntityAdditionalSpawnData,"
+            echo "PlayerEvent.Clone#isWasDeath(), SimpleChannel, and NBT instead. See docs/dev/接口契约.md."
+            exit 1
+          fi
+
+      - name: Guard - core/ must stay Minecraft-free
+        run: |
+          if grep -rn 'import net\.minecraft' src/main/java/dev/utf28/corpunk/core 2>/dev/null; then
+            echo "::error::dev/utf28/corpunk/core must not import net.minecraft; PurityGateTest enforces this too."
+            exit 1
+          fi
+
+      # The wildcard line makes "no owner at all" impossible, so the useful check is per-package:
+      # a directory that only falls through to `*` has no real owner. Warning, not failure, per the plan.
+      - name: Guard - every top level package has an owner
+        run: |
+          if [ ! -f .github/CODEOWNERS ]; then
+            echo "::error::.github/CODEOWNERS is required in a shared repo"; exit 1
+          fi
+          for d in src/main/java/dev/utf28/corpunk/*/; do
+            grep -qF "/${d#src/main/java/dev/utf28/corpunk/}" .github/CODEOWNERS \
+              || echo "::warning::${d} has no CODEOWNERS entry; it falls through to the catch-all"
+          done
+
+      # docs/adr/README.md promises "缺条目或编号断档视为失败", so all three directions are checked:
+      # file without an index row, index row without a file, and a jump in the numbering.
+      - name: Guard - ADR index matches the files on disk
+        run: |
+          fail=0
+          for f in docs/adr/[0-9][0-9][0-9][0-9]-*.md; do
+            [ -e "$f" ] || continue
+            base=$(basename "$f")
+            grep -qF "$base" docs/adr/README.md || { echo "::error::$f is not linked from docs/adr/README.md"; fail=1; }
+          done
+          for n in $(grep -oE '^\| [0-9]{4} ' docs/adr/README.md | tr -d '| '); do
+            ls docs/adr/"$n"-*.md >/dev/null 2>&1 || { echo "::error::index lists $n but no such ADR file exists"; fail=1; }
+          done
+          nums=$(ls docs/adr | grep -oE '^[0-9]{4}' | sort -u)
+          [ -n "$nums" ] || { echo "::error::no ADR files found"; exit 1; }
+          prev=0
+          for n in $nums; do
+            cur=$((10#$n))
+            if [ "$prev" -eq 0 ] && [ "$cur" -ne 1 ]; then
+              echo "::error::ADR numbering must start at 0001"; fail=1
+            elif [ "$prev" -ne 0 ] && [ "$cur" -ne "$((prev + 1))" ]; then
+              echo "::error::ADR numbering jumps from $prev to $cur; numbers are append-only (see the 编号约定 in the index)"; fail=1
+            fi
+            prev=$cur
+          done
+          exit $fail
+
+      # references/ is gitignored and read-only; this catches pasted code from a reference mod.
+      - name: Guard - no reference-mod code copied in
+        run: |
+          if grep -rniE 'cyber_ware_port|maxwell|Flaxbeard' src/main 2>/dev/null; then
+            echo "::error::src/main must not contain Cyberware(-Reforged) code. Ideas may be cited,"
+            echo "but an MIT port needs an attribution comment and a non-identical implementation."
+            exit 1
+          fi
+          if [ -n "$(git ls-files references/ 2>/dev/null)" ]; then
+            echo "::error::references/ must stay out of git (read-only clones of other licenses)"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.jdk }}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          cache-read-only: ${{ matrix.jdk != 17 }}
+
+      - name: Assemble and test
+        run: ./gradlew build test --stacktrace
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: corpunk-jdk${{ matrix.jdk }}
+          path: build/libs/*.jar
+
+  # Proves the GeckoLib dependency really is optional *at compile time*: with -Puses_geckolib=false the
+  # jar is absent from the classpath, so any geckolib type in a signature stops the build. It cannot
+  # prove the mod still *launches* without the jar - that needs a game process, i.e. runGameTestServer
+  # below once M1-Z2 exists. Until then the launch half is the manual checklist in docs/test/测试规范.md §5.
+  # Scope note: through M0 nothing references geckolib, so this job only proves the build configuration
+  # resolves without the artifact; the compile-time claim starts earning its keep at E1 (GeoBackend).
+  # Locally, `build -Puses_geckolib=false` can leave :compileJava UP-TO-DATE and therefore prove nothing -
+  # add `clean` when you want the no-jar recompile to actually happen.
+  without-geckolib:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build with -Puses_geckolib=false
+        run: ./gradlew build test -Puses_geckolib=false --stacktrace
+
+  # Enabled from M1-B4 onwards; kept here so the wiring does not get forgotten.
+  # Note: this job is viable because geckolib is compileOnly by default (geckolib_runtime=false).
+  # Any game-process job that runs with -Pgeckolib_runtime=true dies in Mixin PREINJECT before the
+  # test framework starts - see docs/dev/环境搭建.md §6.3.
+  # gametest:
+  #   runs-on: ubuntu-latest
+  #   steps:
+  #     - uses: actions/checkout@v4
+  #     - uses: actions/setup-java@v4
+  #       with: { distribution: temurin, java-version: 17 }
+  #     - run: ./gradlew runGameTestServer
