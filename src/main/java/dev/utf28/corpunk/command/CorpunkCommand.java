@@ -2,6 +2,7 @@ package dev.utf28.corpunk.command;
 
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
+import com.mojang.brigadier.arguments.IntegerArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.CommandContext;
@@ -20,10 +21,13 @@ import dev.utf28.corpunk.body.HostAttributeSink;
 import dev.utf28.corpunk.body.ILimbBody;
 import dev.utf28.corpunk.body.LimbBody;
 import dev.utf28.corpunk.body.ModAttributesBridge;
+import dev.utf28.corpunk.corpse.CorpseLedger;
+import dev.utf28.corpunk.corpse.DecayService;
 import dev.utf28.corpunk.client.render.ShapeBaker;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.attr.GraftMath;
 import dev.utf28.corpunk.core.attr.ModifierPlan;
+import dev.utf28.corpunk.core.corpse.DecayCurves;
 import dev.utf28.corpunk.core.limb.BodySocket;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
@@ -42,6 +46,7 @@ import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
 import net.minecraft.network.chat.Component;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -56,6 +61,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 
 /**
@@ -71,6 +77,12 @@ public final class CorpunkCommand {
 
     /** Data problems are operator material; so is a 200-entry table, hence the cap. */
     private static final int LINE_LIMIT = 80;
+
+    /**
+     * High half of every uuid {@code debug decay seed} files, and the only thing {@code decay clear} matches
+     * on. A constant rather than a random base so the probe rows of two runs collide instead of piling up.
+     */
+    private static final long PROBE_UUID_HIGH = 0xC0FFEE5E_0000_0001L;
 
     /** Sources {@code shape bake} accepts, spelled against {@link BakeOutcome} so the two cannot drift. */
     private static final List<String> BAKE_SOURCES =
@@ -90,7 +102,15 @@ public final class CorpunkCommand {
                 .then(statsBranch())
                 .then(graftBranch())
                 .then(Commands.literal("debug")
-                        .then(Commands.literal("data").executes(CorpunkCommand::debugData))));
+                        .then(Commands.literal("data").executes(CorpunkCommand::debugData))
+                        .then(Commands.literal("decay")
+                                .executes(CorpunkCommand::debugDecay)
+                                .then(Commands.literal("seed")
+                                        .executes(CorpunkCommand::debugDecaySeed)
+                                        .then(Commands.argument("count",
+                                                IntegerArgumentType.integer(1, 5_000))
+                                                .executes(CorpunkCommand::debugDecaySeed)))
+                                .then(Commands.literal("clear").executes(CorpunkCommand::debugDecayClear)))));
     }
 
     /**
@@ -639,8 +659,61 @@ public final class CorpunkCommand {
         return lines.size();
     }
 
-    private static void print(CommandSourceStack source, String headline, List<String> lines) {
-        source.sendSystemMessage(Component.literal(headline));
+    /**
+     * {@code /corpunk debug decay} - the corpse book as the tick sees it: rows, the last slice's cost, stage
+     * counts, and which rows the ledger could not price. The {@code millis_last_tick_batch} line is the M1
+     * acceptance gate for ADR-0003, so it is printed before the rows rather than after a 200-line dump.
+     */
+    private static int debugDecay(CommandContext<CommandSourceStack> ctx) {
+        MinecraftServer server = ctx.getSource().getServer();
+        print(ctx.getSource(), "[corpunk] corpse ledger",
+                List.of(DecayService.report(server, LINE_LIMIT).split("\n", -1)));
+        return DecayService.ledgerOf(server).size();
+    }
+
+    /**
+     * {@code /corpunk debug decay seed [count]} - files probe rows so the 200-corpse budget check from the
+     * plan is runnable in a fresh world, before C3b's death handler exists.
+     *
+     * <p>Deaths are spread backwards over the flesh half-life, so one seed produces corpses in every stage
+     * instead of two hundred identical ones. The uuids are derived from the index, not random: running the
+     * command twice reaches the same rows and reports "0 new", and {@code decay clear} can find them again
+     * without a list of ids saved somewhere.
+     */
+    private static int debugDecaySeed(CommandContext<CommandSourceStack> ctx) {
+        int count = IntegerArgumentType.getInteger(ctx, "count");
+        MinecraftServer server = ctx.getSource().getServer();
+        CorpseLedger ledger = DecayService.ledgerOf(server);
+        long now = server.overworld().getGameTime();
+        int added = 0;
+        for (int i = 0; i < count; i++) {
+            UUID probe = probeId(i);
+            if (!ledger.knows(probe)) added++;
+            ledger.record(probe, now - (long) i * 3_000L, List.of("corpunk:arm_left"), DecayCurves.ZOMBIE);
+        }
+        print(ctx.getSource(), "[corpunk] seeded " + count + " probe corpse(s), " + added + " new; ledger holds "
+                + ledger.size() + " row(s); deaths spaced 3000 ticks apart from " + now + " back to "
+                + (now - (long) Math.max(0, count - 1) * 3_000L) + ", so one seed spans every decay stage. "
+                + "Run /corpunk debug decay in a second for the tick cost, then /corpunk debug decay clear"
+                + " to undo this.", List.of());
+        return added;
+    }
+
+    /** Only rows this command filed, matched by the uuid half {@link #probeId} fixes. */
+    private static int debugDecayClear(CommandContext<CommandSourceStack> ctx) {
+        CorpseLedger ledger = DecayService.ledgerOf(ctx.getSource().getServer());
+        int dropped = ledger.forgetWhere(entry ->
+                entry.corpseId().getMostSignificantBits() == PROBE_UUID_HIGH);
+        print(ctx.getSource(), "[corpunk] dropped " + dropped + " probe row(s); ledger holds "
+                + ledger.size() + " row(s). Rows a real corpse filed are untouched.", List.of());
+        return dropped;
+    }
+
+    private static UUID probeId(int index) {
+        return new UUID(PROBE_UUID_HIGH, index);
+    }
+
+    private static void print(CommandSourceStack source, String headline, List<String> lines) {        source.sendSystemMessage(Component.literal(headline));
         for (int i = 0; i < Math.min(LINE_LIMIT, lines.size()); i++) {
             source.sendSystemMessage(Component.literal(lines.get(i)));
         }

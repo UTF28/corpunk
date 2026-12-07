@@ -1,0 +1,84 @@
+package dev.utf28.corpunk.core.corpse;
+
+import dev.utf28.corpunk.core.decay.DecayModel;
+
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+/**
+ * One corpse the ledger knows about: <em>when</em> it fell and <em>what was on it</em>. Nothing else.
+ *
+ * <p>Vitality is deliberately absent. A stored number would have to be written on every tick to stay true,
+ * which is the design ADR-0003 rejects (an unloaded chunk does not tick), and it would also be a second
+ * source of truth that can disagree with {@code harvestGameTime}. One field, one formula: the reading is
+ * {@link #vitalityAt}, computed from the elapsed span, so a corpse that sat in an unloaded chunk for three
+ * days is as rotten as one that ticked for three days - {@link DecayModel} is additive over the span.
+ *
+ * <p>The time is a <b>game time</b> stamp (ticks), not a wall-clock reading. Two servers with the same
+ * world seed and the same tick count agree about a corpse; a laptop whose clock drifted does not, and a
+ * corpse that ages while the server is off would rot differently for every player who restarts late.
+ *
+ * @param corpseId        the corpse entity's uuid; the key the ledger and the entity share
+ * @param harvestGameTime world game time at the moment of death, in ticks
+ * @param limbIds         the limb instances that came off this corpse, in the order the body declared them
+ * @param paramsKey       which {@link DecayModel.Params} prices this corpse; resolved by the caller, never
+ *                        guessed here
+ */
+public record CorpseEntry(UUID corpseId, long harvestGameTime, List<String> limbIds, String paramsKey) {
+
+    /**
+     * A corpse is harvested at full vitality. Anything else - a half-rotten body pulled out of a bag - is a
+     * {@code LimbInstance}, not a corpse entry, and carries its own vitality.
+     */
+    public static final double HARVEST_VITALITY = 1.0;
+
+    public CorpseEntry {
+        if (corpseId == null) throw new IllegalArgumentException("a ledger row needs a corpse uuid");
+        limbIds = limbIds == null ? List.of() : List.copyOf(limbIds);
+        paramsKey = paramsKey == null ? "" : paramsKey;
+    }
+
+    /**
+     * Never negative. If the world's game time moved backwards (a restored backup, a `/time set`), the
+     * corpse keeps the stage it had instead of reviving - a body cannot un-rot, and a row that recomputed to
+     * fresher meat would hand a player better loot than they earned just because someone reloaded a world.
+     */
+    public long elapsedTicks(long nowGameTime) {
+        return Math.max(0L, nowGameTime - harvestGameTime);
+    }
+
+    /**
+     * @param params the resolved curve; {@code null} means "this corpse has no price" and the caller must
+     *               handle that as its own case - this method does not pick a default decay for it
+     */
+    public double vitalityAt(long nowGameTime, DecayModel.Params params) {
+        if (params == null) return Double.NaN;
+        return DecayModel.vitalityAt(HARVEST_VITALITY, elapsedTicks(nowGameTime), params);
+    }
+
+    /** {@code null} when the params could not be resolved, so a caller cannot print a confident stage. */
+    public DecayModel.Stage stageAt(long nowGameTime, DecayModel.Params params) {
+        double vitality = vitalityAt(nowGameTime, params);
+        return Double.isNaN(vitality) ? null : DecayModel.stageOf(vitality);
+    }
+
+    /**
+     * True when this row has outlived the grace period and may be garbage-collected. Grace is measured from
+     * the death, not from "last seen", because the ledger has no way to tell a corpse the player walked
+     * away from from one a plugin deleted; the caller checks entity existence before acting on this.
+     */
+    public boolean outlivesGrace(long nowGameTime, long graceTicks) {
+        return graceTicks >= 0 && elapsedTicks(nowGameTime) > graceTicks;
+    }
+
+    /** The debug line: the row's own facts plus the one derived value, so a reader can re-derive it. */
+    public String describe(long nowGameTime, DecayModel.Params params) {
+        DecayModel.Stage stage = stageAt(nowGameTime, params);
+        return String.format(Locale.ROOT, "corpse=%s at=%d elapsed=%d limbs=%d params=%s vit=%s stage=%s",
+                corpseId, harvestGameTime, elapsedTicks(nowGameTime), limbIds.size(),
+                paramsKey.isEmpty() ? "-" : paramsKey,
+                stage == null ? "unpriced" : String.format(Locale.ROOT, "%.3f", vitalityAt(nowGameTime, params)),
+                stage == null ? "unpriced" : stage.name());
+    }
+}

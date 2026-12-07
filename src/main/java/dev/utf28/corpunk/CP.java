@@ -21,6 +21,13 @@ public final class CP {
      */
     public static final int BODY_FORMAT_VERSION = 1;
 
+    /**
+     * NBT format version for the corpse ledger ({@code data/corpunk_corpses.dat}). Kept separate from
+     * {@link #BODY_FORMAT_VERSION}: a ledger is world-global bookkeeping whose rows can be dropped without
+     * corrupting a body, so the two files must not be forced to move together.
+     */
+    public static final int CORPSE_FORMAT_VERSION = 1;
+
     /** Namespace used for every logged validation issue, e.g. {@code [CORPUNK-A0009]}. */
     public static final String ISSUE_PREFIX = "CORPUNK";
 
