@@ -1,5 +1,11 @@
 package dev.utf28.corpunk.command;
 
+import dev.utf28.corpunk.core.net.WireKind;
+import dev.utf28.corpunk.net.C2SRequestSnapshot;
+import dev.utf28.corpunk.net.CorpunkChannel;
+import dev.utf28.corpunk.net.LimbStatePackets;
+import dev.utf28.corpunk.net.S2CDataSync;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.BoolArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
@@ -103,6 +109,11 @@ public final class CorpunkCommand {
                 .then(graftBranch())
                 .then(Commands.literal("debug")
                         .then(Commands.literal("data").executes(CorpunkCommand::debugData))
+                        .then(Commands.literal("net")
+                                .executes(CorpunkCommand::debugNet)
+                                .then(Commands.literal("sync")
+                                        .then(Commands.argument("target", EntityArgument.entity())
+                                                .executes(CorpunkCommand::debugNetSync))))
                         .then(Commands.literal("decay")
                                 .executes(CorpunkCommand::debugDecay)
                                 .then(Commands.literal("seed")
@@ -726,6 +737,48 @@ public final class CorpunkCommand {
                 + ledger.size() + " row(s), " + DecayService.loadedCorpseIds(server).size()
                 + " body(bodies) loaded.", List.of());
         return dropped;
+    }
+
+    /**
+     * The channel table: every declared message, whether this build has a codec for it, what a sample costs on
+     * the wire, and whether it survives encode-decode-encode. Runs with no connection, so it answers "is the
+     * protocol intact" from a dedicated server console as well as from inside a world.
+     */
+    private static int debugNet(CommandContext<CommandSourceStack> ctx) {
+        List<String> lines = new java.util.ArrayList<>();
+        int wired = 0;
+        int stable = 0;
+        for (CorpunkChannel.Probe probe : CorpunkChannel.probe()) {
+            if (!probe.registered()) {
+                lines.add(String.format("  %-22s id=%-2d %-4s %6s  codec pending", probe.kind().label(),
+                        probe.kind().id(), probe.kind().side(), "-"));
+                continue;
+            }
+            wired++;
+            if (probe.roundTripOk()) stable++;
+            lines.add(String.format("  %-22s id=%-2d %-4s %5dB  %s", probe.kind().label(), probe.kind().id(),
+                    probe.kind().side(), probe.bytes(),
+                    probe.roundTripOk() ? "round-trip ok" : "MISMATCH: " + probe.note()));
+        }
+        print(ctx.getSource(), "[corpunk] corpunk:" + CorpunkChannel.NAME + " v" + CorpunkChannel.VERSION
+                + " ready=" + CorpunkChannel.isReady() + "; wired " + wired + "/" + WireKind.values().length
+                + ", stable " + stable + "/" + wired + "; sent=" + CorpunkChannel.sentCount()
+                + " received=" + CorpunkChannel.receivedCount(), lines);
+        return stable;
+    }
+
+    /** Re-push a body document to everyone tracking that entity, which is how the second-client test is run. */
+    private static int debugNetSync(CommandContext<CommandSourceStack> ctx)
+            throws com.mojang.brigadier.exceptions.CommandSyntaxException {
+        net.minecraft.world.entity.Entity target = EntityArgument.getEntity(ctx, "target");
+        int revision = LimbStatePackets.push(target);
+        if (target instanceof net.minecraft.server.level.ServerPlayer player) {
+            CorpunkChannel.sendToPlayer(S2CDataSync.ofServer(), player);
+        }
+        print(ctx.getSource(), "[corpunk] pushed limb revision " + revision + " for " + target.getUUID()
+                + (revision < 0 ? " (no body to describe)" : "")
+                + "; channel sent=" + CorpunkChannel.sentCount(), List.of());
+        return revision;
     }
 
     private static UUID probeId(int index) {
