@@ -12,9 +12,10 @@ import java.util.stream.Stream;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * {@code core/**} is the only part of the mod that is cheap to test, because it is the part with no
- * Minecraft in it. Once one stray import lands there, every future test needs a game. This gate
- * keeps that from decaying through convenience.
+ * {@code core/**} is the cheap half of the mod to test, because it is the half with no Minecraft in
+ * it. Once one stray import lands there, every future test needs a game. This gate keeps that from
+ * decaying through convenience, and covers the few {@code shape/} and {@code data/} classes that
+ * were deliberately written game-free for the same reason.
  */
 class PurityGateTest {
 
@@ -43,5 +44,44 @@ class PurityGateTest {
             });
         }
         assertTrue(offenders.isEmpty(), () -> "core/ must stay game-free:\n" + String.join("\n", offenders));
+    }
+
+    /**
+     * The offline layer (L1.5 in {@code docs/test/}) compiles this exact list next to {@code core/}.
+     * The list is the layer: the moment one of them grows a game import, the offline run stops
+     * compiling, and the only warning is an unreadable javac error three steps away from the cause.
+     * Naming the files here turns that into a failure with the file in it, and keeps "the read chain
+     * is game-free" a tested claim instead of a sentence in a doc.
+     */
+    @Test
+    void theOfflineLayerClassesStayGameFree() throws IOException {
+        List<String> layer = List.of(
+                "shape/BoneBox.java",
+                "shape/BoneSample.java",
+                "shape/Observation.java",
+                "shape/ShapeDoc.java",
+                "data/ValidationIssue.java",
+                "data/shape/LoadContext.java",
+                "data/shape/ShapeFileReader.java",
+                "data/shape/LimbShapeRegistry.java");
+        Path root = Path.of("src", "main", "java", "dev", "utf28", "corpunk");
+        if (!Files.isDirectory(root)) return; // source layout not present when tests run from a jar
+
+        List<String> offenders = new ArrayList<>();
+        for (String relative : layer) {
+            Path file = root.resolve(relative);
+            if (!Files.isRegularFile(file)) {
+                offenders.add(relative + " -> no longer exists, so the offline layer lost a class");
+                continue;
+            }
+            for (String line : Files.readAllLines(file)) {
+                for (String forbidden : FORBIDDEN) {
+                    if (line.startsWith(forbidden)) offenders.add(relative + " -> " + line);
+                }
+            }
+        }
+        assertTrue(offenders.isEmpty(),
+                () -> "these classes are what L1.5 can run without a game, so they must stay game-free:\n"
+                        + String.join("\n", offenders));
     }
 }
