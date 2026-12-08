@@ -34,6 +34,16 @@ public interface IVolumeContainer {
     /** Shape lookup; {@code null} when the shape is unknown, which must surface as UNKNOWN_SHAPE. */
     LimbShape shapeOf(String shapeId);
 
+    /**
+     * Shape lookup by instance, which is not always the shape its id names: an identified limb's
+     * geometry is derived from its modifications rather than stored. The default resolves the id, so
+     * an implementation that predates derived shapes keeps working, but {@link #place} must resolve
+     * through this method - a limb placed by id would occupy the preset's volume instead of its own.
+     */
+    default LimbShape shapeOf(LimbInstance limb) {
+        return limb == null ? null : shapeOf(limb.shapeId());
+    }
+
     /** Every limb held here, including the unplaced ones waiting in {@link #loose()}. */
     Map<String, LimbInstance> limbs();
 
