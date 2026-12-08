@@ -16,5 +16,7 @@ public enum PlacementStatus {
     /** Player has no permission to touch this container. */
     NOT_PERMITTED,
     /** Connector gauges or pins disagree; a warning in M1, a hard rule in M2. */
-    CONNECTOR_MISMATCH
+    CONNECTOR_MISMATCH,
+    /** A target cell lacks a trait the edit requires, e.g. a manual place outside the editable half. */
+    CELL_FORBIDDEN
 }
