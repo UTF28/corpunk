@@ -47,3 +47,6 @@ src/generated/resources/.cache/
 
 # throwaway comparison scripts from a local verification pass
 .scratch/
+
+# 人工测试结果与临时文件：temp/ 是约定的临时目录，永不提交
+temp/

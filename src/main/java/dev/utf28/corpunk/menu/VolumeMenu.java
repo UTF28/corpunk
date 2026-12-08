@@ -129,6 +129,15 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
      * mutate a container the server owns and push a snapshot nobody asked for. The client still moves stacks
      * between slots, because that is pure bookkeeping and keeps the screen honest until the server's sync lands.
      */
+    /**
+     * Whether a bag with a container is behind this screen. Both sides need this one: the client asks
+     * {@code Slot.mayPlace} before it lets a stack be dropped, so gating that on a server-only predicate
+     * silently refuses every drop and the screen simply does nothing.
+     */
+    public boolean hasContainer() {
+        return container != null;
+    }
+
     public boolean canEdit() {
         return container != null && editor instanceof net.minecraft.server.level.ServerPlayer;
     }
@@ -164,7 +173,7 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
             return stack.isEmpty() ? ItemStack.EMPTY : remaining;
         }
 
-        if (!isLimb(stack)) return ItemStack.EMPTY;
+        if (!isLimb(stack) || LimbItem.hasBrokenLimb(stack)) return ItemStack.EMPTY;
         if (!moveItemStackTo(stack, 0, DATA_COUNT, false)) return ItemStack.EMPTY;
         if (canEdit()) {
             data.writeBackTo(container);
@@ -211,7 +220,8 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
 
         @Override
         public boolean mayPlace(ItemStack stack) {
-            return canEdit() && isLimb(stack);
+            // A limb this build cannot parse would be dropped on write-back, so it is refused up front.
+            return hasContainer() && isLimb(stack) && !LimbItem.hasBrokenLimb(stack);
         }
 
         @Override
