@@ -68,13 +68,18 @@ public final class VolumeDataSlots extends SimpleContainer {
             if (limb != null) rebuilt.add(limb);
         }
         rebuilt.addAll(hidden);
-        List<LimbInstance> pile = container.loose();
-        if (samePile(pile, rebuilt)) return false;
-        pile.clear();
+        List<LimbInstance> current = List.copyOf(container.loose());
+        if (samePile(current, rebuilt)) return false;
+        // loose() hands out an unmodifiable view on purpose, so the pile is only ever rewritten through
+        // takeLoose/addLoose. Calling clear() on the view throws UnsupportedOperationException, and it threw
+        // from inside a container click - which is what froze the client on the first limb ever stored.
+        for (LimbInstance limb : current) {
+            container.takeLoose(limb.id());
+        }
+        hidden.clear();
         for (LimbInstance limb : rebuilt) {
             if (!container.addLoose(limb)) hidden.add(limb);
         }
-        pile.addAll(hidden);
         dirty = false;
         return true;
     }

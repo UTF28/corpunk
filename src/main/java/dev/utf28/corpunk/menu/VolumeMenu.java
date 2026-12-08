@@ -121,9 +121,16 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
         return !stack.isEmpty() && stack.getItem() instanceof SpecimenBagItem;
     }
 
-    /** True only when this side has a real container to write to; a null one makes the screen read-only. */
+    /**
+     * True only on the server, and only with a real container behind it.
+     *
+     * <p>Vanilla runs {@code clicked} - including {@code quickMoveStack} and {@code Slot.set} - on the client
+     * too, then mirrors the result with a packet. So this gate is not decoration: a client-side write would
+     * mutate a container the server owns and push a snapshot nobody asked for. The client still moves stacks
+     * between slots, because that is pure bookkeeping and keeps the screen honest until the server's sync lands.
+     */
     public boolean canEdit() {
-        return container != null;
+        return container != null && editor instanceof net.minecraft.server.level.ServerPlayer;
     }
 
     @Override
@@ -148,33 +155,33 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
         if (!slot.hasItem()) return remaining;
         ItemStack stack = slot.getItem();
         remaining = stack.copy();
-        if (!canEdit()) return remaining;
-
         if (index < DATA_COUNT) {
             if (!moveItemStackTo(stack, INVENTORY_START, SLOT_END, true)) {
                 return ItemStack.EMPTY;
             }
             slot.onQuickCraft(stack, remaining);
-            data.writeBackTo(container);
+            if (canEdit()) data.writeBackTo(container);
             return stack.isEmpty() ? ItemStack.EMPTY : remaining;
         }
 
         if (!isLimb(stack)) return ItemStack.EMPTY;
         if (!moveItemStackTo(stack, 0, DATA_COUNT, false)) return ItemStack.EMPTY;
-        data.writeBackTo(container);
-        VolumeAutoPack.Result packed = VolumeAutoPack.pack(container);
-        data.reload();
-        if (!packed.complete() && !packed.nothingHappened()) {
-            pushError(packed.incomplete().isEmpty() ? "PACK_INCOMPLETE" : packed.incomplete().get(0));
+        if (canEdit()) {
+            data.writeBackTo(container);
+            VolumeAutoPack.Result packed = VolumeAutoPack.pack(container);
+            data.reload();
+            if (!packed.complete() && !packed.nothingHappened()) {
+                pushError(packed.incomplete().isEmpty() ? "PACK_INCOMPLETE" : packed.incomplete().get(0));
+            }
+            pushSnapshot();
         }
-        pushSnapshot();
         return remaining;
     }
 
     @Override
     public void removed(Player player) {
         super.removed(player);
-        if (container == null) return;
+        if (!canEdit()) return;
         if (data.writeBackTo(container)) {
             container.onVolumeChanged();
             pushSnapshot();
