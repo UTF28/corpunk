@@ -26,7 +26,7 @@ public final class ModMenus {
     public static final DeferredRegister<MenuType<?>> MENUS =
             DeferredRegister.create(ForgeRegistries.Keys.MENU_TYPES, CP.MODID);
 
-    public static final RegistryObject<MenuType<?>> SPECIMEN_BAG = MENUS.register("specimen_bag",
+    public static final RegistryObject<MenuType<VolumeMenu>> SPECIMEN_BAG = MENUS.register("specimen_bag",
             () -> IForgeMenuType.create((windowId, inv, buf) -> new VolumeMenu(windowId, inv)));
 
     private ModMenus() {

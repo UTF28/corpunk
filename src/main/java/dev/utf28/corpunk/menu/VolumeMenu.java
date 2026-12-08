@@ -49,8 +49,8 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
     private static final int DATA_X = 8;
     private static final int DATA_Y = 18;
     private static final int INV_X = 8;
-    private static final int INV_Y = 84;
-    private static final int HOTBAR_Y = 142;
+    private static final int INV_Y = 85;
+    private static final int HOTBAR_Y = 143;
 
     private final Player editor;
     private final ItemStack bag;
