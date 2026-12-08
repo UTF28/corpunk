@@ -27,19 +27,21 @@ public final class LimbShape {
     private final List<ConnectorCell> connectors;
     private final int voxelsPerBlock;
     private final Set<Integer> forbiddenOrientations;
+    private final List<UnitShape> units;
     private final String digest;
 
     /** Populated lazily per orientation; index is {@link Orientation#index()}. */
     private final LimbShape[] rotations = new LimbShape[Orientation.count()];
 
     private LimbShape(String id, Set<Voxel> cells, Voxel anchor, List<ConnectorCell> connectors,
-                      int voxelsPerBlock, Set<Integer> forbiddenOrientations) {
+                      int voxelsPerBlock, Set<Integer> forbiddenOrientations, List<UnitShape> units) {
         this.id = id;
         this.cells = cells;
         this.anchor = anchor;
         this.connectors = List.copyOf(connectors);
         this.voxelsPerBlock = voxelsPerBlock;
         this.forbiddenOrientations = Set.copyOf(forbiddenOrientations);
+        this.units = List.copyOf(units);
         int maxX = 0;
         int maxY = 0;
         int maxZ = 0;
@@ -54,16 +56,37 @@ public final class LimbShape {
         this.digest = computeDigest();
     }
 
+    /**
+     * {@code cp} lives outside {@code core} on purpose; this keeps core free of the mod class. It is
+     * public because {@link VolumeGrid#pitch()} has to default to the same number: two copies of the
+     * pitch would let a shape and a grid disagree about what a cell is.
+     */
+    public static final int DEFAULT_VOXELS_PER_BLOCK = 8;
+
     /** Normalises the incoming cells so min(x,y,z) is the origin, moving the anchor and pins with them. */
     public static LimbShape of(String id, Collection<Voxel> cells, Voxel anchor, List<ConnectorCell> connectors) {
-        return of(id, cells, anchor, connectors, CP_VOXELS_PER_BLOCK, Set.of());
+        return of(id, cells, anchor, connectors, DEFAULT_VOXELS_PER_BLOCK, Set.of(), List.of());
     }
-
-    /** {@code cp} lives outside {@code core} on purpose; this keeps core free of the mod class. */
-    private static final int CP_VOXELS_PER_BLOCK = 8;
 
     public static LimbShape of(String id, Collection<Voxel> cells, Voxel anchor, List<ConnectorCell> connectors,
                                int voxelsPerBlock, Set<Integer> forbiddenOrientations) {
+        return of(id, cells, anchor, connectors, voxelsPerBlock, forbiddenOrientations, List.of());
+    }
+
+    /**
+     * As the six-argument form, plus a partition of the limb into functional units.
+     *
+     * <p>Units move with the same normalisation shift as everything else and are then held to two
+     * rules: a unit may not name a cell the limb does not have, and no two units may name the same
+     * cell. Both are refusals rather than silent drops, because a unit that quietly lost a cell would
+     * later make a surgery edit miss part of the organ it was aimed at.
+     *
+     * <p>Units stay out of {@link #digest()} on purpose. The digest is the geometry identity every
+     * committed JSON file, datagen parity check and client bake already agree on, and two limbs with
+     * the same cells are the same limb whether or not the author bothered to split them.
+     */
+    public static LimbShape of(String id, Collection<Voxel> cells, Voxel anchor, List<ConnectorCell> connectors,
+                               int voxelsPerBlock, Set<Integer> forbiddenOrientations, List<UnitShape> units) {
         if (cells == null || cells.isEmpty()) {
             throw new IllegalArgumentException("shape " + id + " has no cells");
         }
@@ -96,8 +119,35 @@ public final class LimbShape {
                         c.pin(), c.gauge(), c.channels(), c.tags()));
             }
         }
+
+        List<UnitShape> movedUnits = new ArrayList<>();
+        if (units != null) {
+            Set<Voxel> claimed = new java.util.HashSet<>();
+            for (UnitShape u : units) {
+                Set<Voxel> movedCells = new LinkedHashSet<>();
+                for (Voxel v : new TreeSet<>(u.cells())) {
+                    Voxel m = v.add(shift);
+                    if (!normalised.contains(m)) {
+                        throw new IllegalArgumentException("unit " + u.id() + " of shape " + id
+                                + " names a cell the limb does not have: " + m);
+                    }
+                    if (!claimed.add(m)) {
+                        throw new IllegalArgumentException("unit " + u.id() + " of shape " + id
+                                + " shares a cell with another unit: " + m);
+                    }
+                    movedCells.add(m);
+                }
+                List<ConnectorCell> movedPins = new ArrayList<>(u.connectors().size());
+                for (ConnectorCell c : u.connectors()) {
+                    movedPins.add(new ConnectorCell(c.id(), c.local().add(shift), c.normal(), c.bus(),
+                            c.pin(), c.gauge(), c.channels(), c.tags()));
+                }
+                movedUnits.add(new UnitShape(u.id(), movedCells, movedPins));
+            }
+        }
+
         return new LimbShape(id, Collections.unmodifiableSet(normalised), movedAnchor, movedConnectors,
-                voxelsPerBlock, forbiddenOrientations == null ? Set.of() : forbiddenOrientations);
+                voxelsPerBlock, forbiddenOrientations == null ? Set.of() : forbiddenOrientations, movedUnits);
     }
 
     public String id() {
@@ -141,6 +191,18 @@ public final class LimbShape {
         return forbiddenOrientations;
     }
 
+    /**
+     * The functional units this limb is split into, in declaration order.
+     *
+     * <p>Empty is the common answer and means the whole limb is one implicit unit, so a caller that
+     * wants "the unit owning this cell" has to treat an empty list as a single unit covering
+     * {@link #cells()} rather than as a limb with nothing to edit. Units are deliberately absent from
+     * {@link #digest()}.
+     */
+    public List<UnitShape> units() {
+        return units;
+    }
+
     /** Physical size, so the GUI can print "this arm is 0.375 x 0.875 x 0.375 blocks". */
     public Voxel physicalSize() {
         return new Voxel(width, height, depth);
@@ -161,8 +223,21 @@ public final class LimbShape {
             rotatedConnectors.add(new ConnectorCell(c.id(), o.apply(c.local()), o.applyNormal(c.normal()),
                     c.bus(), c.pin(), c.gauge(), c.channels(), c.tags()));
         }
+        // Units rotate with the limb, so of() still sees a partition that lines up with the cells.
+        List<UnitShape> rotatedUnits = new ArrayList<>(units.size());
+        for (UnitShape u : units) {
+            Set<Voxel> unitCells = new TreeSet<>();
+            for (Voxel v : u.cells()) unitCells.add(o.apply(v));
+            List<ConnectorCell> unitPins = new ArrayList<>(u.connectors().size());
+            for (ConnectorCell c : u.connectors()) {
+                unitPins.add(new ConnectorCell(c.id(), o.apply(c.local()), o.applyNormal(c.normal()),
+                        c.bus(), c.pin(), c.gauge(), c.channels(), c.tags()));
+            }
+            rotatedUnits.add(new UnitShape(u.id(), unitCells, unitPins));
+        }
         // of() re-normalises, which is what keeps every rotated variant comparable and deduplicable.
-        LimbShape shaped = of(id, rotated, o.apply(anchor), rotatedConnectors, voxelsPerBlock, Set.of());
+        LimbShape shaped = of(id, rotated, o.apply(anchor), rotatedConnectors, voxelsPerBlock, Set.of(),
+                rotatedUnits);
         rotations[i] = shaped;
         return shaped;
     }

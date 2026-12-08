@@ -1,6 +1,7 @@
 package dev.utf28.corpunk.volume;
 
 import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.core.volume.CellTrait;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Orientation;
 import dev.utf28.corpunk.core.volume.PlacementCheck;
@@ -33,6 +34,16 @@ public interface IVolumeContainer {
     /** Shape lookup; {@code null} when the shape is unknown, which must surface as UNKNOWN_SHAPE. */
     LimbShape shapeOf(String shapeId);
 
+    /**
+     * Shape lookup by instance, which is not always the shape its id names: an identified limb's
+     * geometry is derived from its modifications rather than stored. The default resolves the id, so
+     * an implementation that predates derived shapes keeps working, but {@link #place} must resolve
+     * through this method - a limb placed by id would occupy the preset's volume instead of its own.
+     */
+    default LimbShape shapeOf(LimbInstance limb) {
+        return limb == null ? null : shapeOf(limb.shapeId());
+    }
+
     /** Every limb held here, including the unplaced ones waiting in {@link #loose()}. */
     Map<String, LimbInstance> limbs();
 
@@ -44,6 +55,21 @@ public interface IVolumeContainer {
     }
 
     PlacementCheck check(LimbShape shape, Voxel origin, Orientation orientation, String selfKey);
+
+    /**
+     * As {@link #check(LimbShape, Voxel, Orientation, String)} with a per-cell trait requirement. The
+     * default ignores the requirement, so an implementation that predates traits keeps compiling and
+     * keeps its old answer.
+     */
+    default PlacementCheck check(LimbShape shape, Voxel origin, Orientation orientation, String selfKey,
+                                 int requiredTraits) {
+        return check(shape, origin, orientation, selfKey);
+    }
+
+    /** The trait mask of one cell, or {@link CellTrait#NONE} outside the grid. */
+    default int traitsAt(Voxel v) {
+        return grid().traitsAt(v.x(), v.y(), v.z());
+    }
 
     /** Returns false, rather than throwing, when the edit is not allowed. */
     boolean place(LimbInstance limb, Voxel origin, Orientation orientation);

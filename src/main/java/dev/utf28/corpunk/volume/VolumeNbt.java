@@ -148,6 +148,23 @@ public final class VolumeNbt {
      */
     public static Snapshot read(CompoundTag tag, Function<String, LimbShape> shapes, int maxEdge,
                                 List<ValidationIssue> issues) {
+        return read(tag, shapes, null, maxEdge, issues);
+    }
+
+    /**
+     * As {@link #read(CompoundTag, Function, int, List)} with an instance-aware shape resolver. A slot
+     * whose limb has been identified must be rebuilt against the derived geometry, or the occupancy
+     * check below would compare the preset's cells against the file's bitset and reject a valid save.
+     *
+     * <p>A separate overload rather than an extra parameter on the four-argument form, because
+     * {@code Function<String, LimbShape>} and {@code Function<LimbInstance, LimbShape>} erase to the
+     * same signature and one method taking both would not compile.
+     *
+     * @param instanceShapes {@code null} falls back to {@code shapes} keyed by the limb's shape id
+     */
+    public static Snapshot read(CompoundTag tag, Function<String, LimbShape> shapes,
+                                Function<LimbInstance, LimbShape> instanceShapes, int maxEdge,
+                                List<ValidationIssue> issues) {
         int version = tag.contains(F_VERSION)
                 ? NbtJsonBridge.reqInt(tag, F_VERSION, "")
                 : migrateLegacy(tag, issues);
@@ -189,10 +206,15 @@ public final class VolumeNbt {
                 throw new VolumeDataException(pointer, "expected a compound slot");
             }
             LimbInstance limb = LimbNbt.fromNbt(slot, pointer);
-            LimbShape shape = shapes.apply(limb.shapeId());
+            LimbShape shape = instanceShapes == null
+                    ? shapes.apply(limb.shapeId())
+                    : instanceShapes.apply(limb);
             if (shape == null) {
+                // Phrased for both resolvers: an unregistered preset and a derivation that could not be
+                // composed are the same failure here, and only the limb identifies which one it was.
                 throw new VolumeDataException(pointer + "/" + LimbNbt.KEY_SHAPE,
-                        "shape " + limb.shapeId() + " is not registered; the limb cannot be restored without it");
+                        "no shape for limb " + limb.id() + " (shape id " + limb.shapeId()
+                                + "); the limb cannot be restored without it");
             }
             int orientationIndex = NbtJsonBridge.reqInt(slot, F_ORIENTATION, pointer);
             Orientation orientation;

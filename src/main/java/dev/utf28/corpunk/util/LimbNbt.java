@@ -1,9 +1,12 @@
 package dev.utf28.corpunk.util;
 
 import dev.utf28.corpunk.core.limb.LimbAttributes;
+import dev.utf28.corpunk.core.limb.LimbGeneration;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.limb.Origin;
+import dev.utf28.corpunk.core.volume.LimbModification;
+import dev.utf28.corpunk.core.volume.Precision;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.nbt.StringTag;
@@ -51,6 +54,20 @@ public final class LimbNbt {
     public static final String KEY_TAGS = "Tags";
     public static final String KEY_ORIGIN = "Org";
 
+    /**
+     * Absent for an unidentified limb, which is every limb an existing save holds. Writing it only
+     * when there is something to say keeps the round-trip document of an untouched limb byte-identical
+     * to what earlier builds wrote, so adding generation data is not a save migration.
+     */
+    public static final String KEY_GENERATION = "Gen";
+    public static final String GEN_STATE = "St";
+    public static final String GEN_SNAPSHOT = "Snap";
+    public static final String GEN_MODS = "Mods";
+    public static final String MOD_KIND = "K";
+    public static final String MOD_PRECISION = "P";
+    public static final String MOD_CELLS = "C";
+    public static final String MOD_SEED = "S";
+
     public static final String ORIGIN_ENTITY = "E";
     public static final String ORIGIN_SOURCE = "U";
     public static final String ORIGIN_DIMENSION = "D";
@@ -62,6 +79,19 @@ public final class LimbNbt {
             .field(ORIGIN_SOURCE, NbtJsonBridge.Kind.STRING)
             .field(ORIGIN_DIMENSION, NbtJsonBridge.Kind.STRING)
             .field(ORIGIN_HARVESTED, NbtJsonBridge.Kind.LONG);
+
+    /** Modifications are a list of compounds, so the element typing is declared one level down. */
+    public static final NbtJsonBridge.Schema MODIFICATION_SCHEMA = NbtJsonBridge.Schema.generic()
+            .field(MOD_KIND, NbtJsonBridge.Kind.STRING)
+            .field(MOD_PRECISION, NbtJsonBridge.Kind.STRING)
+            .field(MOD_CELLS, NbtJsonBridge.Kind.INT_ARRAY)
+            .field(MOD_SEED, NbtJsonBridge.Kind.LONG);
+
+    public static final NbtJsonBridge.Schema GENERATION_SCHEMA = NbtJsonBridge.Schema.generic()
+            .field(GEN_STATE, NbtJsonBridge.Kind.STRING)
+            .field(GEN_SNAPSHOT, NbtJsonBridge.Kind.STRING)
+            .field(GEN_MODS, NbtJsonBridge.Kind.LIST)
+            .schema(GEN_MODS, MODIFICATION_SCHEMA.elements(MODIFICATION_SCHEMA));
 
     /**
      * {@code Attr} keys are attribute ids rather than field names, so its children are typed by
@@ -77,7 +107,9 @@ public final class LimbNbt {
             .field(KEY_ATTRIBUTES, NbtJsonBridge.Kind.COMPOUND)
             .field(KEY_TAGS, NbtJsonBridge.Kind.LIST)
             .field(KEY_ORIGIN, NbtJsonBridge.Kind.COMPOUND)
+            .field(KEY_GENERATION, NbtJsonBridge.Kind.COMPOUND)
             .schema(KEY_ORIGIN, ORIGIN_SCHEMA)
+            .schema(KEY_GENERATION, GENERATION_SCHEMA)
             .values(KEY_ATTRIBUTES, NbtJsonBridge.Schema.generic().unknownIs(NbtJsonBridge.Kind.DOUBLE));
 
     private LimbNbt() {
@@ -138,7 +170,86 @@ public final class LimbNbt {
         org.putString(ORIGIN_DIMENSION, origin.dimension() == null ? "" : origin.dimension());
         org.putLong(ORIGIN_HARVESTED, origin.harvestedGameTime());
         into.put(KEY_ORIGIN, org);
+
+        if (!limb.generation().isUnidentified()) {
+            into.put(KEY_GENERATION, generationToNbt(limb.generation()));
+        }
         return into;
+    }
+
+    private static CompoundTag generationToNbt(LimbGeneration generation) {
+        CompoundTag gen = new CompoundTag();
+        gen.putString(GEN_STATE, generation.state().name());
+        // A string rather than putUUID, for the same reason Origin does it: the JSON bridge and the
+        // NBT form of a limb have to be the same document.
+        gen.putString(GEN_SNAPSHOT, generation.snapshotKey().toString());
+        ListTag mods = new ListTag();
+        for (LimbModification mod : generation.modifications()) {
+            CompoundTag entry = new CompoundTag();
+            entry.putString(MOD_KIND, mod.kind().name());
+            entry.putString(MOD_PRECISION, mod.precision().name());
+            entry.putIntArray(MOD_CELLS, mod.cells());
+            entry.putLong(MOD_SEED, mod.seed());
+            mods.add(entry);
+        }
+        gen.put(GEN_MODS, mods);
+        return gen;
+    }
+
+    private static LimbGeneration generationFromNbt(CompoundTag tag, String pointer) {
+        CompoundTag gen = NbtJsonBridge.reqCompound(tag, KEY_GENERATION, pointer);
+        if (gen.isEmpty()) return LimbGeneration.UNIDENTIFIED;
+        String at = NbtJsonBridge.at(pointer, KEY_GENERATION);
+        LimbGeneration.State state = enumValue(LimbGeneration.State.class, gen, GEN_STATE, at);
+        if (state == LimbGeneration.State.UNIDENTIFIED) return LimbGeneration.UNIDENTIFIED;
+
+        String rawSnapshot = NbtJsonBridge.reqString(gen, GEN_SNAPSHOT, at);
+        UUID snapshot;
+        try {
+            snapshot = UUID.fromString(rawSnapshot);
+        } catch (IllegalArgumentException e) {
+            throw new NbtJsonBridge.BridgeException(NbtJsonBridge.at(at, GEN_SNAPSHOT),
+                    "'" + rawSnapshot + "' is not a uuid");
+        }
+
+        List<LimbModification> mods = new ArrayList<>();
+        ListTag rawMods = NbtJsonBridge.reqList(gen, GEN_MODS, at);
+        for (int i = 0; i < rawMods.size(); i++) {
+            Tag element = rawMods.get(i);
+            String modAt = at + "/" + GEN_MODS + "/" + i;
+            if (!(element instanceof CompoundTag entry)) {
+                throw new NbtJsonBridge.BridgeException(modAt, "expected a compound modification");
+            }
+            LimbModification.Kind kind = enumValue(LimbModification.Kind.class, entry, MOD_KIND, modAt);
+            Precision precision = enumValue(Precision.class, entry, MOD_PRECISION, modAt);
+            int[] cells = NbtJsonBridge.reqIntArray(entry, MOD_CELLS, modAt, -1, true);
+            long seed = NbtJsonBridge.reqLong(entry, MOD_SEED, modAt);
+            try {
+                mods.add(new LimbModification(kind, precision, cells, seed));
+            } catch (IllegalArgumentException e) {
+                throw new NbtJsonBridge.BridgeException(modAt, e.getMessage());
+            }
+        }
+
+        try {
+            return state == LimbGeneration.State.LEVEL_1
+                    ? LimbGeneration.level1(mods, snapshot)
+                    : LimbGeneration.level2(mods, snapshot);
+        } catch (IllegalArgumentException e) {
+            // A save that breaks the level rule has to fail as a pointer-bearing document error, or the
+            // bag loader would let it escape and take the whole inventory down with it.
+            throw new NbtJsonBridge.BridgeException(at, e.getMessage());
+        }
+    }
+
+    private static <E extends Enum<E>> E enumValue(Class<E> type, CompoundTag tag, String field, String pointer) {
+        String raw = NbtJsonBridge.reqString(tag, field, pointer);
+        try {
+            return Enum.valueOf(type, raw);
+        } catch (IllegalArgumentException e) {
+            throw new NbtJsonBridge.BridgeException(NbtJsonBridge.at(pointer, field),
+                    "'" + raw + "' is not one of " + java.util.Arrays.toString(type.getEnumConstants()));
+        }
     }
 
     public static LimbInstance fromNbt(CompoundTag tag, String pointer) {
@@ -169,7 +280,12 @@ public final class LimbNbt {
                 ? readOrigin(NbtJsonBridge.reqCompound(tag, KEY_ORIGIN, pointer), NbtJsonBridge.at(pointer, KEY_ORIGIN))
                 : Origin.unknown();
 
-        return new LimbInstance(id, limbId, shapeId, LimbAttributes.of(attributes), vitality, origin, created, tags);
+        LimbGeneration generation = tag.contains(KEY_GENERATION)
+                ? generationFromNbt(tag, pointer)
+                : LimbGeneration.UNIDENTIFIED;
+
+        return new LimbInstance(id, limbId, shapeId, LimbAttributes.of(attributes), vitality, origin, created,
+                tags, generation);
     }
 
     private static Origin readOrigin(CompoundTag org, String pointer) {

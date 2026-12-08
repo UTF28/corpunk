@@ -43,6 +43,7 @@ public final class VolumeContainer implements IVolumeContainer {
 
     private final VolumeGrid grid;
     private final Function<String, LimbShape> shapes;
+    private final Function<LimbInstance, LimbShape> instanceShapes;
     /** Keyed by limb-instance uuid string, insertion ordered so snapshots and syncs are stable. */
     private final Map<String, LimbInstance> limbs = new LinkedHashMap<>();
     private final List<LimbInstance> loose = new ArrayList<>();
@@ -56,8 +57,23 @@ public final class VolumeContainer implements IVolumeContainer {
     private ValidationIssue rejectReason;
 
     public VolumeContainer(VolumeGrid grid, Function<String, LimbShape> shapes) {
+        this(grid, shapes, null);
+    }
+
+    /**
+     * @param instanceShapes resolves a limb instance to the volume it actually occupies, which an
+     *                       identified limb does not take from its shape id. {@code null} falls back to
+     *                       the id lookup, which is what every container built before derived shapes
+     *                       wants.
+     */
+    public VolumeContainer(VolumeGrid grid, Function<String, LimbShape> shapes,
+                           Function<LimbInstance, LimbShape> instanceShapes) {
         this.grid = grid;
-        this.shapes = shapes == null ? id -> null : shapes;
+        Function<String, LimbShape> byId = shapes == null ? id -> null : shapes;
+        this.shapes = byId;
+        this.instanceShapes = instanceShapes == null
+                ? limb -> limb == null ? null : byId.apply(limb.shapeId())
+                : instanceShapes;
     }
 
     /**
@@ -71,16 +87,25 @@ public final class VolumeContainer implements IVolumeContainer {
      * still load. Losing every limb in the stack to a hand-edited file is the failure this prevents.
      */
     public static VolumeContainer fromTag(CompoundTag tag, Function<String, LimbShape> shapes, int maxEdge) {
+        return fromTag(tag, shapes, null, maxEdge);
+    }
+
+    /**
+     * As {@link #fromTag(CompoundTag, Function, int)} with an instance-aware shape resolver, so a save
+     * holding identified limbs is rebuilt against the geometry they actually occupy.
+     */
+    public static VolumeContainer fromTag(CompoundTag tag, Function<String, LimbShape> shapes,
+                                          Function<LimbInstance, LimbShape> instanceShapes, int maxEdge) {
         VolumeNbt.Snapshot snapshot;
         List<ValidationIssue> findings = new ArrayList<>();
         try {
-            snapshot = VolumeNbt.read(tag, shapes, maxEdge, findings);
+            snapshot = VolumeNbt.read(tag, shapes, instanceShapes, maxEdge, findings);
         } catch (VolumeNbt.VolumeDataException | NbtJsonBridge.BridgeException e) {
             ValidationIssue rejection = e instanceof VolumeNbt.VolumeDataException vde
                     ? vde.asIssue(VolumeNbt.KEY)
                     : ValidationIssue.error("N0001", VolumeNbt.KEY,
                             ((NbtJsonBridge.BridgeException) e).pointer(), e.getMessage());
-            VolumeContainer rejected = new VolumeContainer(new VolumeGrid(1, 1, 1), shapes);
+            VolumeContainer rejected = new VolumeContainer(new VolumeGrid(1, 1, 1), shapes, instanceShapes);
             // The blocking finding leads, because a reader that shows only the first line must see why
             // the bag is frozen rather than a warning the loader emitted on the way to that conclusion.
             rejected.issues.add(rejection);
@@ -90,7 +115,7 @@ public final class VolumeContainer implements IVolumeContainer {
             return rejected;
         }
         // read() already rebuilt the grid, placements included, so nothing is placed a second time here.
-        VolumeContainer container = new VolumeContainer(snapshot.grid(), shapes);
+        VolumeContainer container = new VolumeContainer(snapshot.grid(), shapes, instanceShapes);
         container.issues.addAll(findings);
         for (VolumeNbt.Entry entry : snapshot.entries()) {
             String key = entry.limb().id().toString();
@@ -106,7 +131,13 @@ public final class VolumeContainer implements IVolumeContainer {
 
     /** An empty container of the given size; {@link #toTag()} still writes a full, readable layout. */
     public static VolumeContainer fresh(int width, int height, int depth, Function<String, LimbShape> shapes) {
-        return new VolumeContainer(new VolumeGrid(width, height, depth), shapes);
+        return fresh(width, height, depth, shapes, null);
+    }
+
+    /** As {@link #fresh(int, int, int, Function)} with an instance-aware shape resolver. */
+    public static VolumeContainer fresh(int width, int height, int depth, Function<String, LimbShape> shapes,
+                                        Function<LimbInstance, LimbShape> instanceShapes) {
+        return new VolumeContainer(new VolumeGrid(width, height, depth), shapes, instanceShapes);
     }
 
     public CompoundTag toTag() {
@@ -133,6 +164,11 @@ public final class VolumeContainer implements IVolumeContainer {
     @Override
     public LimbShape shapeOf(String shapeId) {
         return shapeId == null ? null : shapes.apply(shapeId);
+    }
+
+    @Override
+    public LimbShape shapeOf(LimbInstance limb) {
+        return limb == null ? null : instanceShapes.apply(limb);
     }
 
     @Override
@@ -186,7 +222,7 @@ public final class VolumeContainer implements IVolumeContainer {
     public boolean place(LimbInstance limb, Voxel origin, Orientation orientation) {
         if (readOnly || limb == null) return false;
         String key = limb.id().toString();
-        LimbShape shape = shapeOf(limb.shapeId());
+        LimbShape shape = shapeOf(limb);
         if (!check(shape, origin, orientation, key).allowed()) return false;
         try {
             grid.place(shape, key, origin, orientation);

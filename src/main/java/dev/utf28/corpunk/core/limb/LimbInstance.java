@@ -24,9 +24,23 @@ public final class LimbInstance {
     private final Origin origin;
     private final long createdGameTime;
     private final Set<String> tags;
+    private final LimbGeneration generation;
 
     public LimbInstance(UUID id, LimbId limbId, String shapeId, LimbAttributes attributes, double vitality,
                         Origin origin, long createdGameTime, Set<String> tags) {
+        this(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags,
+                LimbGeneration.UNIDENTIFIED);
+    }
+
+    /**
+     * As the eight-argument form, plus what identification found.
+     *
+     * <p>The overload rather than a changed signature is deliberate: every existing construction site -
+     * harvest, {@code /corpunk give}, the NBT reader - keeps producing an unidentified limb, which is
+     * the state that writes nothing extra to storage.
+     */
+    public LimbInstance(UUID id, LimbId limbId, String shapeId, LimbAttributes attributes, double vitality,
+                        Origin origin, long createdGameTime, Set<String> tags, LimbGeneration generation) {
         this.id = id;
         this.limbId = limbId;
         this.shapeId = shapeId == null ? limbId.asString() : shapeId;
@@ -35,6 +49,7 @@ public final class LimbInstance {
         this.origin = origin == null ? Origin.unknown() : origin;
         this.createdGameTime = createdGameTime;
         this.tags = tags == null ? Set.of() : Set.copyOf(tags);
+        this.generation = generation == null ? LimbGeneration.UNIDENTIFIED : generation;
     }
 
     public static LimbInstance of(LimbId limbId, String shapeId, LimbAttributes attributes, Set<String> tags) {
@@ -91,33 +106,43 @@ public final class LimbInstance {
         return tags;
     }
 
+    /** What identification found; {@link LimbGeneration#UNIDENTIFIED} for every limb that never was. */
+    public LimbGeneration generation() {
+        return generation;
+    }
+
     public boolean hasTag(String tag) {
         return tags.contains(tag);
     }
 
     public LimbInstance withVitality(double v) {
-        return new LimbInstance(id, limbId, shapeId, attributes, v, origin, createdGameTime, tags);
+        return new LimbInstance(id, limbId, shapeId, attributes, v, origin, createdGameTime, tags, generation);
     }
 
     public LimbInstance withAttribute(String key, double value) {
         return new LimbInstance(id, limbId, shapeId, attributes.with(key, value), vitality, origin,
-                createdGameTime, tags);
+                createdGameTime, tags, generation);
     }
 
     public LimbInstance withAttributes(LimbAttributes next) {
-        return new LimbInstance(id, limbId, shapeId, next, vitality, origin, createdGameTime, tags);
+        return new LimbInstance(id, limbId, shapeId, next, vitality, origin, createdGameTime, tags, generation);
     }
 
     public LimbInstance withId(UUID next) {
-        return new LimbInstance(next, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags);
+        return new LimbInstance(next, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags,
+                generation);
     }
 
     public LimbInstance withOrigin(Origin next) {
-        return new LimbInstance(id, limbId, shapeId, attributes, vitality, next, createdGameTime, tags);
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, next, createdGameTime, tags, generation);
     }
 
     public LimbInstance withCreatedGameTime(long next) {
-        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, next, tags);
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, next, tags, generation);
+    }
+
+    public LimbInstance withGeneration(LimbGeneration next) {
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags, next);
     }
 
     /**
