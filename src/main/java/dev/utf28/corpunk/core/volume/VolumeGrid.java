@@ -39,6 +39,7 @@ public final class VolumeGrid {
     private int revision;
     private boolean locked;
     private int maxEdge = MAX_EDGE_DEFAULT;
+    private int pitch = LimbShape.DEFAULT_VOXELS_PER_BLOCK;
     /**
      * One trait mask per cell, parallel to {@link #owner}. Kept out of {@link #revision} on purpose:
      * a trait map describes what the host is, not what the player did, so re-deriving it on load must
@@ -106,6 +107,20 @@ public final class VolumeGrid {
     /** Configurable so a server can shrink or raise the biggest limb it will accept. */
     public void setMaxEdge(int maxEdge) {
         this.maxEdge = maxEdge;
+    }
+
+    /** Voxels per block this grid's cells are cut at; 8 means one cell is 1/8 of a block. */
+    public int pitch() {
+        return pitch;
+    }
+
+    /**
+     * Changes the pitch a host cuts at. Not an edit and not a revision bump: it describes the host,
+     * and a later cut-product grid (M2) gets its own instance rather than mutating a live bag.
+     */
+    public void setPitch(int pitch) {
+        if (pitch < 1) throw new IllegalArgumentException("pitch must be >= 1");
+        this.pitch = pitch;
     }
 
     /** Canonical cell index; also the bit position in the saved occupancy set. */
@@ -200,6 +215,11 @@ public final class VolumeGrid {
         }
         if (shape == null || orientation == null || origin == null) {
             return PlacementCheck.fail(PlacementStatus.UNKNOWN_SHAPE, Set.of(), Set.of(), freeCells());
+        }
+        // Checked before anything positional: a shape authored at another pitch has cells that do
+        // not mean the same size, so every later answer would be true and useless.
+        if (shape.voxelsPerBlock() != pitch) {
+            return PlacementCheck.fail(PlacementStatus.PITCH_MISMATCH, Set.of(), Set.of(), freeCells());
         }
         if (!shape.allows(orientation)) {
             return PlacementCheck.fail(PlacementStatus.ORIENTATION_FORBIDDEN, Set.of(), Set.of(), freeCells());
@@ -391,6 +411,7 @@ public final class VolumeGrid {
     public VolumeGrid copy() {
         VolumeGrid g = new VolumeGrid(w, h, d, revision);
         g.maxEdge = maxEdge;
+        g.pitch = pitch;
         g.locked = locked;
         g.occupied.or(occupied);
         g.placements.putAll(placements);

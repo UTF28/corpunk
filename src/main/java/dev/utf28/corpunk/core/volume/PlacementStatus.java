@@ -18,5 +18,7 @@ public enum PlacementStatus {
     /** Connector gauges or pins disagree; a warning in M1, a hard rule in M2. */
     CONNECTOR_MISMATCH,
     /** A target cell lacks a trait the edit requires, e.g. a manual place outside the editable half. */
-    CELL_FORBIDDEN
+    CELL_FORBIDDEN,
+    /** The shape was authored at a different voxel pitch than this grid's, so no cell means the same thing. */
+    PITCH_MISMATCH
 }
