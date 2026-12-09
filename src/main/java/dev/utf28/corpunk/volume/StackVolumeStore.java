@@ -1,5 +1,6 @@
 package dev.utf28.corpunk.volume;
 
+import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
@@ -54,13 +55,26 @@ public final class StackVolumeStore {
     public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
                                            int width, int height, int depth, int maxEdge,
                                            @Nullable CellTraitMap traits) {
+        return readRoot(root, shapes, null, width, height, depth, maxEdge, traits);
+    }
+
+    /**
+     * As {@link #readRoot(CompoundTag, Function, int, int, int, int, CellTraitMap)} with an instance-aware
+     * shape resolver, so a limb that has been identified is rebuilt against the geometry its modifications
+     * describe rather than the preset its id names. {@code null} keeps the id lookup.
+     */
+    public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
+                                           @Nullable Function<LimbInstance, LimbShape> instanceShapes,
+                                           int width, int height, int depth, int maxEdge,
+                                           @Nullable CellTraitMap traits) {
         VolumeContainer container;
         if (root == null || !root.contains(VolumeNbt.KEY)) {
-            container = VolumeContainer.fresh(width, height, depth, shapes);
+            container = VolumeContainer.fresh(width, height, depth, shapes, instanceShapes);
         } else {
             // getCompound yields an empty tag for a non-compound value; read() then rejects the document
             // and the container arrives read-only with the pointer that explains why.
-            container = VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, maxEdge);
+            container = VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, instanceShapes,
+                    maxEdge);
         }
         if (traits != null) traits.applyTo(container.grid());
         return container;

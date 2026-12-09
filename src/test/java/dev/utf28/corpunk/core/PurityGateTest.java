@@ -59,7 +59,11 @@ class PurityGateTest {
         List<String> layer = List.of(
                 "shape/BoneBox.java",
                 "shape/BoneSample.java",
-                "shape/Observation.java");
+                "shape/Observation.java",
+                "shape/ShapeComposer.java",
+                "shape/ShapeTemplate.java",
+                "shape/LimbTemplates.java",
+                "shape/GeneratedShapeIndex.java");
         Path root = Path.of("src", "main", "java", "dev", "utf28", "corpunk");
         if (!Files.isDirectory(root)) return; // source layout not present when tests run from a jar
 

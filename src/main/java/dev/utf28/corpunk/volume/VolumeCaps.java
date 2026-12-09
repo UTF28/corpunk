@@ -1,8 +1,11 @@
 package dev.utf28.corpunk.volume;
 
+import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
+import dev.utf28.corpunk.shape.GeneratedShapeIndex;
+import dev.utf28.corpunk.shape.LimbTemplates;
 import dev.utf28.corpunk.shape.ShapeIndex;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -41,8 +44,8 @@ public final class VolumeCaps {
 
     /** Attach to a stack from {@code IForgeItem.initCapabilities}. */
     public static ICapabilityProvider forStack(ItemStack stack) {
-        return new StackVolumeProvider(stack, ShapeIndex.lookup(), BAG, VolumeGrid.MAX_EDGE_DEFAULT,
-                TraitMaps.specimenBag());
+        return new StackVolumeProvider(stack, ShapeIndex.lookup(), instanceResolver(ShapeIndex.lookup()),
+                BAG, VolumeGrid.MAX_EDGE_DEFAULT, TraitMaps.specimenBag());
     }
 
     /**
@@ -51,7 +54,26 @@ public final class VolumeCaps {
      */
     public static ICapabilityProvider forStack(ItemStack stack, Function<String, LimbShape> shapes,
                                                int width, int height, int depth, int maxEdge) {
-        return new StackVolumeProvider(stack, shapes, new int[]{width, height, depth}, maxEdge, null);
+        return new StackVolumeProvider(stack, shapes, instanceResolver(shapes),
+                new int[]{width, height, depth}, maxEdge, null);
+    }
+
+    /**
+     * The shape a limb really occupies: the preset its anatomy names, composed with whatever was done to
+     * this particular instance.
+     *
+     * <p>Both halves matter. The preset is not always the id the instance carries - an anatomy file may
+     * point a limb at a shape of another name - and the volume is not always the preset, because an
+     * identified limb has had cells taken out of it. Resolving through the instance is what stops a
+     * player from seeing an arm occupy the space of a whole arm after it has been cut in half.
+     */
+    private static Function<LimbInstance, LimbShape> instanceResolver(Function<String, LimbShape> shapes) {
+        return limb -> {
+            if (limb == null) return null;
+            LimbShape preset = shapes.apply(LimbTemplates.presetShapeId(limb.limbId().asString(),
+                    limb.shapeId()));
+            return GeneratedShapeIndex.compose(preset, limb.generation());
+        };
     }
 
     /** The container a stack exposes; throws when the stack carries no volume at all. */
@@ -77,6 +99,7 @@ public final class VolumeCaps {
 
         private final ItemStack stack;
         private final Function<String, LimbShape> shapes;
+        private final Function<LimbInstance, LimbShape> instanceShapes;
         private final int[] dims;
         private final int maxEdge;
         @Nullable
@@ -87,10 +110,12 @@ public final class VolumeCaps {
         @Nullable
         private VolumeContainer container;
 
-        StackVolumeProvider(ItemStack stack, Function<String, LimbShape> shapes, int[] dims, int maxEdge,
+        StackVolumeProvider(ItemStack stack, Function<String, LimbShape> shapes,
+                            Function<LimbInstance, LimbShape> instanceShapes, int[] dims, int maxEdge,
                             @Nullable CellTraitMap traits) {
             this.stack = stack;
             this.shapes = shapes;
+            this.instanceShapes = instanceShapes;
             this.dims = dims;
             this.maxEdge = maxEdge;
             this.traits = traits;
@@ -108,7 +133,8 @@ public final class VolumeCaps {
             if (stack.isEmpty()) {
                 // EMPTY has no tag of its own; answering with a fresh container would invite edits
                 // that vanish, which is worse than an empty capability.
-                VolumeContainer empty = VolumeContainer.fresh(dims[0], dims[1], dims[2], shapes);
+                VolumeContainer empty = VolumeContainer.fresh(dims[0], dims[1], dims[2], shapes,
+                        instanceShapes);
                 if (traits != null) traits.applyTo(empty.grid());
                 return empty;
             }
@@ -117,7 +143,7 @@ public final class VolumeCaps {
                 return container;
             }
             VolumeContainer next = StackVolumeStore.readRoot(root == null ? new CompoundTag() : root,
-                    shapes, dims[0], dims[1], dims[2], maxEdge, traits);
+                    shapes, instanceShapes, dims[0], dims[1], dims[2], maxEdge, traits);
             next.onChanged(() -> writeBack(next));
             container = next;
             boundRoot = root;

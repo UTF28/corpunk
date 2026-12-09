@@ -38,13 +38,21 @@ javac -nowarn -encoding UTF-8 -d "$out" \
     $(find "$main/core" -name '*.java') \
     "$main/shape/BoneBox.java" \
     "$main/shape/BoneSample.java" \
-    "$main/shape/Observation.java"
+    "$main/shape/Observation.java" \
+    "$main/shape/ShapeComposer.java" \
+    "$main/shape/ShapeTemplate.java" \
+    "$main/shape/LimbTemplates.java" \
+    "$main/shape/GeneratedShapeIndex.java"
 
 javac -nowarn -encoding UTF-8 -d "$test_out" -cp "$out;$junit" \
     $(find "$tests/core" -name '*.java') \
     "$tests/shape/BoneBoxTest.java" \
     "$tests/shape/BoneSampleTest.java" \
-    "$tests/shape/ObservationTest.java"
+    "$tests/shape/ObservationTest.java" \
+    "$tests/shape/ShapeComposerTest.java" \
+    "$tests/shape/ShapeTemplateTest.java" \
+    "$tests/shape/LimbTemplatesTest.java" \
+    "$tests/shape/GeneratedShapeIndexTest.java"
 
 # ';' 是 JVM 在 Windows 上的 classpath 分隔符，这里不能写成 ':'。
 java -jar "$junit" execute -cp "$out;$test_out" --scan-class-path --details=summary
