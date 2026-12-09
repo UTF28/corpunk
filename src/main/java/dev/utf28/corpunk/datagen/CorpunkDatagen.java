@@ -36,6 +36,8 @@ public final class CorpunkDatagen {
         gen.addProvider(event.includeServer(), new CorpunkShapeProvider(out));
         gen.addProvider(event.includeServer(),
                 new CorpunkEntityTagProvider(out, lookup, event.getExistingFileHelper()));
+        gen.addProvider(event.includeServer(),
+                new CorpunkItemTagProvider(out, lookup, event.getExistingFileHelper()));
         gen.addProvider(event.includeClient(), new CorpunkLangProvider(out));
     }
 }

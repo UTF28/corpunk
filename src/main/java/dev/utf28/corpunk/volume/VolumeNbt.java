@@ -51,6 +51,15 @@ public final class VolumeNbt {
     public static final String F_CONNECTORS = "Conn";
 
     /**
+     * The tool bar, which is menu-owned: this codec neither reads nor writes it, and it is absent from
+     * {@link #SCHEMA} because an {@code ItemStack} has no JSON shape here. It lives under
+     * {@code corpunk_volume} so one bag is one document, which is why {@code StackVolumeStore.writeRoot}
+     * has to carry it across a container write - the first accepted grid edit would otherwise empty the
+     * bar.
+     */
+    public static final String F_TOOLS = "Tools";
+
+    /**
      * Shape ids are data as well, so an unknown shape id cannot be typed by this schema; the
      * caller resolves it. Everything else is pinned so JSON round trips stay byte-identical.
      */

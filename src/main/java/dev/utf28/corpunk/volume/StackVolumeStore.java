@@ -4,6 +4,7 @@ import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
 import javax.annotation.Nullable;
@@ -74,8 +75,23 @@ public final class StackVolumeStore {
      */
     public static void writeRoot(CompoundTag root, VolumeContainer container) {
         if (root == null || container == null || container.isReadOnly()) return;
-        root.put(VolumeNbt.KEY, container.toTag());
+        CompoundTag next = container.toTag();
+        carryTools(root, next);
+        root.put(VolumeNbt.KEY, next);
         container.markClean();
+    }
+
+    /**
+     * Moves the menu-owned tool bar from the document being replaced to the one replacing it.
+     *
+     * <p>{@code toTag()} builds a fresh compound, so without this the first accepted grid edit would
+     * silently empty the bar: the player puts a scalpel in, moves a limb, and the scalpel is gone.
+     */
+    private static void carryTools(CompoundTag root, CompoundTag next) {
+        if (!root.contains(VolumeNbt.KEY, Tag.TAG_COMPOUND)) return;
+        CompoundTag previous = root.getCompound(VolumeNbt.KEY);
+        if (!previous.contains(VolumeNbt.F_TOOLS, Tag.TAG_LIST)) return;
+        next.put(VolumeNbt.F_TOOLS, previous.getList(VolumeNbt.F_TOOLS, Tag.TAG_COMPOUND).copy());
     }
 
     public static VolumeContainer load(ItemStack stack, Function<String, LimbShape> shapes,

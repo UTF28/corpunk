@@ -8,8 +8,12 @@ import dev.utf28.corpunk.net.S2CVolumeError;
 import dev.utf28.corpunk.net.S2CVolumeSnapshot;
 import dev.utf28.corpunk.registry.ModMenus;
 import dev.utf28.corpunk.volume.IVolumeContainer;
+import dev.utf28.corpunk.volume.StackVolumeStore;
 import dev.utf28.corpunk.volume.VolumeAutoPack;
 import dev.utf28.corpunk.volume.VolumeCaps;
+import dev.utf28.corpunk.volume.VolumeNbt;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.player.Inventory;
@@ -43,19 +47,27 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
 
     /** Where the loose pile starts in {@link #slots}; everything before it is data, everything after is inventory. */
     public static final int DATA_COUNT = VolumeDataSlots.SLOT_COUNT;
-    public static final int INVENTORY_START = DATA_COUNT;
-    public static final int SLOT_END = DATA_COUNT + 36;
+    /** The tool bar sits between the pile and the player's inventory. */
+    public static final int TOOL_COUNT = ToolSlots.SLOT_COUNT;
+    public static final int TOOL_START = DATA_COUNT;
+    public static final int INVENTORY_START = TOOL_START + TOOL_COUNT;
+    public static final int SLOT_END = INVENTORY_START + 36;
+    /** Rows the screen draws above the player inventory: the pile plus the tool bar. */
+    public static final int ROW_COUNT = (DATA_COUNT + TOOL_COUNT) / 9;
 
-    private static final int DATA_X = 8;
-    private static final int DATA_Y = 18;
-    private static final int INV_X = 8;
-    private static final int INV_Y = 85;
-    private static final int HOTBAR_Y = 143;
+    public static final int DATA_X = 8;
+    public static final int DATA_Y = 18;
+    public static final int TOOL_Y = DATA_Y + (DATA_COUNT / 9) * 18;
+    public static final int INV_X = 8;
+    /** Vanilla's own gap between the last container row and the player inventory. */
+    public static final int INV_Y = TOOL_Y + 18 + 13;
+    public static final int HOTBAR_Y = INV_Y + 3 * 18 + 4;
 
     private final Player editor;
     private final ItemStack bag;
     private final IVolumeContainer container;
     private final VolumeDataSlots data = new VolumeDataSlots();
+    private final ToolSlots tools = new ToolSlots();
 
     public VolumeMenu(int windowId, Inventory inv, @Nullable IVolumeContainer container, ItemStack bag) {
         this(ModMenus.SPECIMEN_BAG.get(), windowId, inv, container, bag);
@@ -68,11 +80,15 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
         this.bag = bag;
         this.container = container;
         this.data.load(container);
+        this.tools.loadFrom(StackVolumeStore.rawVolumeTag(bag));
         for (int row = 0; row < DATA_COUNT / 9; row++) {
             for (int col = 0; col < 9; col++) {
                 int index = row * 9 + col;
                 addSlot(new PileSlot(data, index, DATA_X + col * 18, DATA_Y + row * 18));
             }
+        }
+        for (int col = 0; col < TOOL_COUNT; col++) {
+            addSlot(new ToolSlot(tools, col, DATA_X + col * 18, TOOL_Y));
         }
         for (int row = 0; row < 3; row++) {
             for (int col = 0; col < 9; col++) {
@@ -150,7 +166,8 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
     }
 
     /**
-     * Shift-click: pile slot → inventory, inventory slot → pile and then straight into the grid.
+     * Shift-click: pile slot → inventory, inventory slot → pile and then straight into the grid, and
+     * anything the tool bar's whitelist accepts → tool bar.
      *
      * <p>The pack is what the plan's "shift 点击自动装箱" means in practice: the limb never rests in the pile,
      * so a player does not have to press a second button to fill the bag. A pile that cannot take the limb
@@ -172,6 +189,22 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
             if (canEdit()) data.writeBackTo(container);
             return stack.isEmpty() ? ItemStack.EMPTY : remaining;
         }
+        if (index < INVENTORY_START) {
+            if (!moveItemStackTo(stack, INVENTORY_START, SLOT_END, true)) {
+                return ItemStack.EMPTY;
+            }
+            slot.onQuickCraft(stack, remaining);
+            saveTools();
+            return stack.isEmpty() ? ItemStack.EMPTY : remaining;
+        }
+
+        // A tool is checked before a limb on purpose: the two are disjoint, and a non-limb that the bar
+        // does not accept must still answer "nothing moved" rather than fall into the pile path.
+        if (ToolSlots.isTool(stack)) {
+            if (!moveItemStackTo(stack, TOOL_START, INVENTORY_START, false)) return ItemStack.EMPTY;
+            saveTools();
+            return remaining;
+        }
 
         if (!isLimb(stack) || LimbItem.hasBrokenLimb(stack)) return ItemStack.EMPTY;
         if (!moveItemStackTo(stack, 0, DATA_COUNT, false)) return ItemStack.EMPTY;
@@ -191,10 +224,30 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
     public void removed(Player player) {
         super.removed(player);
         if (!canEdit()) return;
+        saveTools();
         if (data.writeBackTo(container)) {
             container.onVolumeChanged();
             pushSnapshot();
         }
+    }
+
+    /**
+     * Writes the bar into the bag's volume document, creating that document first when the bag has never
+     * been opened.
+     *
+     * <p>Creating it is not optional: a {@code corpunk_volume} holding only {@code Tools} has no version
+     * and no slot list, so the strict reader would refuse the whole bag and freeze it. Storing a tool is a
+     * real change to the item, so an untouched bag becoming touched here is the honest outcome.
+     */
+    private void saveTools() {
+        if (!canEdit()) return;
+        CompoundTag root = bag.getOrCreateTag();
+        if (!root.contains(VolumeNbt.KEY, Tag.TAG_COMPOUND)) {
+            if (!(container instanceof dev.utf28.corpunk.volume.VolumeContainer writable)
+                    || writable.isReadOnly()) return;
+            StackVolumeStore.writeRoot(root, writable);
+        }
+        tools.saveTo(root.getCompound(VolumeNbt.KEY));
     }
 
     private void pushSnapshot() {
@@ -231,6 +284,24 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
                 data.writeBackTo(VolumeMenu.this.container);
                 pushSnapshot();
             }
+        }
+    }
+
+    /** The tool bar accepts exactly what the whitelist tag says, and nothing about the grid changes. */
+    private final class ToolSlot extends Slot {
+        ToolSlot(ToolSlots holder, int index, int x, int y) {
+            super(holder, index, x, y);
+        }
+
+        @Override
+        public boolean mayPlace(ItemStack stack) {
+            return hasContainer() && ToolSlots.isTool(stack);
+        }
+
+        @Override
+        public void set(ItemStack stack) {
+            super.set(stack);
+            saveTools();
         }
     }
 
