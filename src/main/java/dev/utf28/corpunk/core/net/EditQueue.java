@@ -60,6 +60,8 @@ public final class EditQueue {
         LAYER(Merge.ABSOLUTE),
         /** Auto-pack the loose pile: a whole-grid rewrite, so a second one supersedes the first. */
         AUTO_PACK(Merge.ABSOLUTE),
+        /** Re-decide the whole layout, placed limbs included; same reasoning, so it merges with itself. */
+        TIDY(Merge.ABSOLUTE),
         /** A quarter turn - a delta, so it never merges. */
         ROTATE(Merge.RELATIVE),
         /** Take a limb off; the displaced limb has to be produced, so two removes are two edits. */

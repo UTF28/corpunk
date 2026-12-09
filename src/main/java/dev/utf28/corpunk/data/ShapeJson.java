@@ -11,6 +11,7 @@ import dev.utf28.corpunk.core.volume.PinKind;
 import dev.utf28.corpunk.core.volume.ShapeParser;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Voxel;
+import dev.utf28.corpunk.shape.ShapeTemplate;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,8 +26,9 @@ import java.util.TreeSet;
  * disconnected cells would break reachability later on, and an over-limit edge would be truncated into
  * another limb. Refusal costs a pack author one edit; guessing costs them a save.
  *
- * <p>The read side accepts all three geometry spellings ({@code layers}, {@code cells}, {@code boxes});
- * the write side emits {@code layers} only, so bake output stays diffable.
+ * <p>The read side accepts all four geometry spellings ({@code layers}, {@code cells}, {@code boxes} and
+ * the procedural {@code template} + {@code seed} + {@code noise}); the write side emits {@code layers}
+ * only, so bake output stays diffable.
  */
 public final class ShapeJson {
 
@@ -35,14 +37,19 @@ public final class ShapeJson {
 
     private static final JsonReader R = new JsonReader(FAMILY);
     private static final Set<String> FIELDS = Set.of("schema_version", "id", "voxels_per_block",
-            "layers", "cells", "boxes", "anchor", "connectors", "forbidden_orientations", "derived_from");
-    private static final Set<String> GEOMETRY_KEYS = Set.of("layers", "cells", "boxes");
+            "layers", "cells", "boxes", "template", "seed", "noise", "anchor", "connectors",
+            "forbidden_orientations", "derived_from");
+    private static final Set<String> GEOMETRY_KEYS = Set.of("layers", "cells", "boxes", "template");
     /**
      * Precedence when a file declares more than one: the visual format wins because it is the one the
      * write side emits, and a stale {@code cells} block left behind by an editor is the likelier accident.
+     * {@code template} comes last because it is the only spelling that is not the geometry itself but a
+     * rule for producing it - an author who wrote both meant the explicit one.
      * Declared order rather than alphabetical, so the rule fits in one documented line.
      */
-    private static final List<String> GEOMETRY_PRIORITY = List.of("layers", "cells", "boxes");
+    private static final List<String> GEOMETRY_PRIORITY = List.of("layers", "cells", "boxes", "template");
+    private static final Set<String> TEMPLATE_FIELDS = Set.of("kind", "size");
+    private static final Set<String> NOISE_FIELDS = Set.of("knockout");
     private static final Set<String> CONNECTOR_FIELDS = Set.of("id", "cell", "normal", "bus", "pin",
             "gauge", "channels", "tags");
 
@@ -117,7 +124,7 @@ public final class ShapeJson {
                                        String sourceId) {
         String key = winner(root);
         if (key == null) {
-            throw R.error(JsonCodes.MISSING, "", "none of layers / cells / boxes is present");
+            throw R.error(JsonCodes.MISSING, "", "none of layers / cells / boxes / template is present");
         }
         for (String loser : new TreeSet<>(root.keySet())) {
             if (GEOMETRY_KEYS.contains(loser) && !loser.equals(key)) {
@@ -132,12 +139,42 @@ public final class ShapeJson {
             if (key.equals("cells")) {
                 return ShapeParser.fromCells(vectors(root.getAsJsonArray("cells"), pointer));
             }
+            if (key.equals("template")) {
+                return template(root, pointer, warnings, sourceId);
+            }
             return ShapeParser.fromBoxes(boxes(root.getAsJsonArray("boxes"), pointer));
         } catch (IllegalArgumentException e) {
             String message = String.valueOf(e.getMessage());
             throw R.error(message.contains("unknown shape char") ? JsonCodes.UNKNOWN_TOKEN
                     : JsonCodes.EMPTY_GEOMETRY, pointer, message);
         }
+    }
+
+    /**
+     * The procedural spelling: a rule, a seed and a noise level instead of the cells themselves.
+     *
+     * <p>The seed is read as an int because that is what a JSON number reliably carries through every
+     * editor; {@link ShapeTemplate} widens it, so the whole 32-bit range is still usable and the value a
+     * client derives is the value the server derives.
+     */
+    private static Set<Voxel> template(JsonObject root, String pointer, List<ValidationIssue> warnings,
+                                       String sourceId) {
+        JsonObject block = R.object(root.get("template"), pointer);
+        String kind = R.string(block, "kind", pointer, ShapeTemplate.BOX);
+        List<Integer> size = R.intVector(block, "size", pointer, 3);
+        if (size == null || size.size() != 3 || size.get(0) < 1 || size.get(1) < 1 || size.get(2) < 1) {
+            throw R.error(JsonCodes.OUT_OF_RANGE, R.at(pointer, "size"),
+                    "a template needs a size of three positive numbers");
+        }
+        long seed = R.integer(root, "seed", "", 0);
+        double knockout = 0.0;
+        if (R.has(root, "noise")) {
+            JsonObject noise = R.object(root.get("noise"), "/noise");
+            knockout = R.real(noise, "knockout", "/noise", 0.0);
+            R.warnUnknownKeys(noise, "/noise", NOISE_FIELDS, warnings, sourceId);
+        }
+        R.warnUnknownKeys(block, pointer, TEMPLATE_FIELDS, warnings, sourceId);
+        return ShapeTemplate.generate(kind, size.get(0), size.get(1), size.get(2), seed, knockout);
     }
 
     private static List<List<String>> layers(JsonArray array, String pointer) {

@@ -38,15 +38,20 @@ import dev.utf28.corpunk.core.limb.BodySocket;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.core.limb.LimbIdentificationService;
 import dev.utf28.corpunk.core.limb.Origin;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.data.CorpunkDataRegistry;
 import dev.utf28.corpunk.data.ValidationIssue;
+import dev.utf28.corpunk.identify.LimbDataStore;
 import dev.utf28.corpunk.item.LimbItem;
 import dev.utf28.corpunk.shape.BakeOutcome;
+import dev.utf28.corpunk.shape.LimbTemplates;
+import dev.utf28.corpunk.shape.ShapeComposer;
 import dev.utf28.corpunk.shape.ShapeDumpWriter;
 import dev.utf28.corpunk.shape.ShapeProvider;
 import dev.utf28.corpunk.shape.ShapeProviders;
+import dev.utf28.corpunk.util.LimbNbt;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
@@ -107,6 +112,7 @@ public final class CorpunkCommand {
                 .then(shapeBranch())
                 .then(statsBranch())
                 .then(graftBranch())
+                .then(identifyBranch())
                 .then(Commands.literal("debug")
                         .then(Commands.literal("data").executes(CorpunkCommand::debugData))
                         .then(Commands.literal("net")
@@ -149,6 +155,58 @@ public final class CorpunkCommand {
                         .executes(CorpunkCommand::graftHand)))
                 .then(Commands.literal("clear").then(Commands.argument("target", EntityArgument.entity())
                         .executes(CorpunkCommand::graftClear)));
+    }
+
+    /**
+     * {@code /corpunk identify [1|2]} - the whole identification mechanism, driven by a command until the
+     * surgery content arrives. It acts on the limb in the caller's hand and refuses anything that would
+     * skip a step: level 2 reads the volume level 1 measured.
+     */
+    private static LiteralArgumentBuilder<CommandSourceStack> identifyBranch() {
+        return Commands.literal("identify")
+                .executes(ctx -> identify(ctx, LimbIdentificationService.LEVEL_1))
+                .then(Commands.argument("level", IntegerArgumentType.integer(1, 2))
+                        .executes(ctx -> identify(ctx, IntegerArgumentType.getInteger(ctx, "level"))));
+    }
+
+    private static int identify(CommandContext<CommandSourceStack> ctx, int level)
+            throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        Player player = source.getPlayerOrException();
+        ItemStack stack = player.getMainHandItem();
+        if (!(stack.getItem() instanceof LimbItem)) {
+            source.sendFailure(Component.translatable("corpunk.command.identify.needs_limb"));
+            return 0;
+        }
+        LimbInstance limb = LimbItem.ofStack(stack);
+        if (limb == null) {
+            source.sendFailure(Component.translatable("corpunk.command.identify.unreadable"));
+            return 0;
+        }
+        LimbShape preset = CorpunkDataRegistry.shape(LimbTemplates.presetShapeId(limb.limbId().asString(),
+                limb.shapeId()));
+        if (preset == null) {
+            source.sendFailure(Component.translatable("corpunk.command.identify.unknown_shape"));
+            return 0;
+        }
+        long seed = limb.id().getLeastSignificantBits();
+        LimbInstance identified = level == LimbIdentificationService.LEVEL_2
+                ? LimbIdentificationService.identifyLevel2(limb,
+                        ShapeComposer.compose(preset, limb.generation()), seed)
+                : LimbIdentificationService.identifyLevel1(limb, preset, seed);
+        if (identified == null) {
+            source.sendFailure(Component.translatable("corpunk.command.identify.refused"));
+            return 0;
+        }
+        stack.setTag(LimbNbt.wrap(identified));
+        LimbShape volume = ShapeComposer.compose(preset, identified.generation());
+        byte[] snapshot = LimbIdentificationService.snapshot(volume);
+        if (snapshot != null) {
+            LimbDataStore.file(identified.generation().snapshotKey(), snapshot);
+        }
+        source.sendSuccess(() -> Component.translatable("corpunk.command.identify.done",
+                limb.limbId().asString(), identified.generation().state().name()), true);
+        return 1;
     }
 
     private static LiteralArgumentBuilder<CommandSourceStack> anatomyBranch() {

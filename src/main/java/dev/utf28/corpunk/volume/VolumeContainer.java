@@ -1,6 +1,7 @@
 package dev.utf28.corpunk.volume;
 
 import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.core.volume.CellTrait;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Orientation;
 import dev.utf28.corpunk.core.volume.Placement;
@@ -219,11 +220,26 @@ public final class VolumeContainer implements IVolumeContainer {
     }
 
     @Override
+    public PlacementCheck check(LimbShape shape, Voxel origin, Orientation orientation, String selfKey,
+                                int requiredTraits) {
+        if (readOnly) {
+            return PlacementCheck.fail(PlacementStatus.NOT_PERMITTED, java.util.Set.of(), java.util.Set.of(),
+                    grid.freeCells());
+        }
+        return grid.check(shape, origin, orientation, selfKey, requiredTraits);
+    }
+
+    @Override
     public boolean place(LimbInstance limb, Voxel origin, Orientation orientation) {
+        return place(limb, origin, orientation, CellTrait.EDITABLE);
+    }
+
+    @Override
+    public boolean place(LimbInstance limb, Voxel origin, Orientation orientation, int requiredTraits) {
         if (readOnly || limb == null) return false;
         String key = limb.id().toString();
         LimbShape shape = shapeOf(limb);
-        if (!check(shape, origin, orientation, key).allowed()) return false;
+        if (!check(shape, origin, orientation, key, requiredTraits).allowed()) return false;
         try {
             grid.place(shape, key, origin, orientation);
         } catch (IllegalArgumentException | IllegalStateException e) {
@@ -251,7 +267,7 @@ public final class VolumeContainer implements IVolumeContainer {
         if (readOnly) return false;
         Placement current = grid.get(key);
         if (current == null || origin == null || orientation == null) return false;
-        if (!check(current.shape(), origin, orientation, key).allowed()) return false;
+        if (!check(current.shape(), origin, orientation, key, CellTrait.EDITABLE).allowed()) return false;
         try {
             grid.relocate(key, origin, orientation);
         } catch (IllegalArgumentException | IllegalStateException e) {

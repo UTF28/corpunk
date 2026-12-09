@@ -80,6 +80,20 @@ public final class VolumeEditPackets {
         }
     }
 
+    /**
+     * Re-decide the whole layout, placed limbs included; whole-container, so no subject either.
+     *
+     * <p>Distinct from {@link AutoPack} rather than a mode on it: the two answer different questions -
+     * "put away what I am holding" against "this bag is a mess, redo it" - and a mode field would make
+     * the second look like a variant of the first to anything reading the wire.
+     */
+    public record Tidy(int expectedRevision) {
+        public VolumeEditCoordinator.Request toRequest() {
+            return new VolumeEditCoordinator.Request(EditQueue.IntentKind.TIDY, "", 0, 0, 0, 0, 0, 0,
+                    expectedRevision);
+        }
+    }
+
     // ---------------------------------------------------------------- codecs
 
     static void encode(Place message, FriendlyByteBuf buf) {
@@ -186,6 +200,20 @@ public final class VolumeEditPackets {
         }
     }
 
+    static void encode(Tidy message, FriendlyByteBuf buf) {
+        buf.writeVarInt(Math.max(0, message.expectedRevision()));
+    }
+
+    static Tidy decodeTidy(FriendlyByteBuf buf) {
+        CorpunkChannel.counted();
+        try {
+            return new Tidy(WireIo.readRevision(buf));
+        } catch (Throwable t) {
+            WireIo.dropped(WireKind.C2S_TIDY, t);
+            return null;
+        }
+    }
+
     // ---------------------------------------------------------------- handlers
 
     static void handle(Place message, Supplier<NetworkEvent.Context> ctx) {
@@ -209,6 +237,10 @@ public final class VolumeEditPackets {
     }
 
     static void handle(ChangeLayer message, Supplier<NetworkEvent.Context> ctx) {
+        VolumeEditCoordinator.receive(message.toRequest(), ctx);
+    }
+
+    static void handle(Tidy message, Supplier<NetworkEvent.Context> ctx) {
         VolumeEditCoordinator.receive(message.toRequest(), ctx);
     }
 
@@ -238,6 +270,10 @@ public final class VolumeEditPackets {
         CorpunkChannel.sendToServer(new ChangeLayer(layer, revision));
     }
 
+    public static void tidy(int revision) {
+        CorpunkChannel.sendToServer(new Tidy(revision));
+    }
+
     /** Probe samples: constructible without a level, a player or a registered entity type. */
     static Object sample(WireKind kind) {
         String key = "00000000-0000-0000-0000-000000000ed4";
@@ -248,6 +284,7 @@ public final class VolumeEditPackets {
             case C2S_REMOVE -> new Remove(key, 7);
             case C2S_CHANGE_LAYER -> new ChangeLayer(3, 7);
             case C2S_AUTO_PACK -> new AutoPack(7);
+            case C2S_TIDY -> new Tidy(7);
             default -> throw new IllegalArgumentException("codec pending for " + kind);
         };
     }

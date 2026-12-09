@@ -1,10 +1,14 @@
 package dev.utf28.corpunk.volume;
 
+import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.util.function.Function;
 
 /**
@@ -38,12 +42,42 @@ public final class StackVolumeStore {
      */
     public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
                                            int width, int height, int depth, int maxEdge) {
+        return readRoot(root, shapes, width, height, depth, maxEdge, null);
+    }
+
+    /**
+     * As {@link #readRoot(CompoundTag, Function, int, int, int, int)} with the host's trait map, applied
+     * after the grid exists so a save that places a limb outside the editable area still loads.
+     *
+     * <p>Traits never reach the tag: they are re-derived on every read, which is what keeps a bag's
+     * editable half out of the save and out of {@code /data get}.
+     */
+    public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
+                                           int width, int height, int depth, int maxEdge,
+                                           @Nullable CellTraitMap traits) {
+        return readRoot(root, shapes, null, width, height, depth, maxEdge, traits);
+    }
+
+    /**
+     * As {@link #readRoot(CompoundTag, Function, int, int, int, int, CellTraitMap)} with an instance-aware
+     * shape resolver, so a limb that has been identified is rebuilt against the geometry its modifications
+     * describe rather than the preset its id names. {@code null} keeps the id lookup.
+     */
+    public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
+                                           @Nullable Function<LimbInstance, LimbShape> instanceShapes,
+                                           int width, int height, int depth, int maxEdge,
+                                           @Nullable CellTraitMap traits) {
+        VolumeContainer container;
         if (root == null || !root.contains(VolumeNbt.KEY)) {
-            return VolumeContainer.fresh(width, height, depth, shapes);
+            container = VolumeContainer.fresh(width, height, depth, shapes, instanceShapes);
+        } else {
+            // getCompound yields an empty tag for a non-compound value; read() then rejects the document
+            // and the container arrives read-only with the pointer that explains why.
+            container = VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, instanceShapes,
+                    maxEdge);
         }
-        // getCompound yields an empty tag for a non-compound value; read() then rejects the document
-        // and the container arrives read-only with the pointer that explains why.
-        return VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, maxEdge);
+        if (traits != null) traits.applyTo(container.grid());
+        return container;
     }
 
     /**
@@ -55,20 +89,44 @@ public final class StackVolumeStore {
      */
     public static void writeRoot(CompoundTag root, VolumeContainer container) {
         if (root == null || container == null || container.isReadOnly()) return;
-        root.put(VolumeNbt.KEY, container.toTag());
+        CompoundTag next = container.toTag();
+        carryTools(root, next);
+        root.put(VolumeNbt.KEY, next);
         container.markClean();
+    }
+
+    /**
+     * Moves the menu-owned tool bar from the document being replaced to the one replacing it.
+     *
+     * <p>{@code toTag()} builds a fresh compound, so without this the first accepted grid edit would
+     * silently empty the bar: the player puts a scalpel in, moves a limb, and the scalpel is gone.
+     */
+    private static void carryTools(CompoundTag root, CompoundTag next) {
+        if (!root.contains(VolumeNbt.KEY, Tag.TAG_COMPOUND)) return;
+        CompoundTag previous = root.getCompound(VolumeNbt.KEY);
+        if (!previous.contains(VolumeNbt.F_TOOLS, Tag.TAG_LIST)) return;
+        next.put(VolumeNbt.F_TOOLS, previous.getList(VolumeNbt.F_TOOLS, Tag.TAG_COMPOUND).copy());
     }
 
     public static VolumeContainer load(ItemStack stack, Function<String, LimbShape> shapes,
                                        int width, int height, int depth, int maxEdge) {
+        return load(stack, shapes, width, height, depth, maxEdge, null);
+    }
+
+    public static VolumeContainer load(ItemStack stack, Function<String, LimbShape> shapes,
+                                       int width, int height, int depth, int maxEdge,
+                                       @Nullable CellTraitMap traits) {
         if (stack == null || stack.isEmpty()) {
-            return VolumeContainer.fresh(width, height, depth, shapes);
+            VolumeContainer fresh = VolumeContainer.fresh(width, height, depth, shapes);
+            if (traits != null) traits.applyTo(fresh.grid());
+            return fresh;
         }
-        return readRoot(stack.getOrCreateTag(), shapes, width, height, depth, maxEdge);
+        return readRoot(stack.getOrCreateTag(), shapes, width, height, depth, maxEdge, traits);
     }
 
     public static VolumeContainer loadBag(ItemStack stack, Function<String, LimbShape> shapes) {
-        return load(stack, shapes, BAG_WIDTH, BAG_HEIGHT, BAG_DEPTH, VolumeGrid.MAX_EDGE_DEFAULT);
+        return load(stack, shapes, BAG_WIDTH, BAG_HEIGHT, BAG_DEPTH, VolumeGrid.MAX_EDGE_DEFAULT,
+                TraitMaps.specimenBag());
     }
 
     /** Writes the whole document, so a rejected edit never appears here; {@code toTag()} is all-or-nothing. */

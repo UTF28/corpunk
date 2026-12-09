@@ -4,6 +4,8 @@ import dev.utf28.corpunk.CP;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.anatomy.AnatomyText;
 import dev.utf28.corpunk.core.volume.LimbShape;
+import dev.utf28.corpunk.shape.GeneratedShapeIndex;
+import dev.utf28.corpunk.shape.LimbTemplates;
 import dev.utf28.corpunk.shape.ShapeIndex;
 
 import java.util.ArrayList;
@@ -61,6 +63,9 @@ public final class CorpunkDataRegistry {
             shapes = next;
             shapeIssues = List.copyOf(collected);
             ShapeIndex.replace(next);
+            // Every derived shape was built from the presets this reload just replaced, so all of them
+            // are stale - and a stale derived shape would keep an old pack's geometry alive.
+            GeneratedShapeIndex.clear();
             recheck();
         }
         CP.log().info("limb shapes: {} loaded, {} issue(s), digest {}", shapes.size(), issues.size(), digest);
@@ -80,10 +85,29 @@ public final class CorpunkDataRegistry {
             }
             anatomies = next;
             anatomyIssues = List.copyOf(collected);
+            LimbTemplates.replace(shapeRefs(next));
             recheck();
         }
         CP.log().info("anatomy specs: {} loaded, {} issue(s), digest {}", anatomies.size(), issues.size(),
                 digest);
+    }
+
+    /**
+     * Every {@code shape.ref} the loaded anatomies declare, keyed by limb id.
+     *
+     * <p>Later specs win, which is the same rule the table above uses: a pack that overrides a limb's
+     * anatomy is also overriding which preset that limb starts from.
+     */
+    private static Map<String, String> shapeRefs(Map<String, AnatomySpec> specs) {
+        Map<String, String> out = new TreeMap<>();
+        for (AnatomySpec spec : specs.values()) {
+            for (AnatomySpec.LimbSpec part : spec.parts()) {
+                if (part.shapeRef() != null && !part.shapeRef().isBlank()) {
+                    out.put(part.limb().asString(), part.shapeRef());
+                }
+            }
+        }
+        return out;
     }
 
     public static LimbShape shape(String shapeId) {

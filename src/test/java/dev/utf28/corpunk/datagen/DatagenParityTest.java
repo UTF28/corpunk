@@ -149,6 +149,18 @@ class DatagenParityTest {
         }
     }
 
+    /**
+     * The bag's tool whitelist ships empty, and the file has to exist for a pack to be able to add to it:
+     * an absent item tag is silently empty, so a missing file and an intentionally empty one look the same
+     * in the game.
+     */
+    @Test
+    void theBagToolWhitelistShipsEmpty() throws IOException {
+        JsonObject tag = json(readClasspath("data/corpunk/tags/items/bag_tools.json"));
+        assertEquals(0, tag.getAsJsonArray("values").size(),
+                "the mod ships no tool item; a pack decides what the bar accepts");
+    }
+
     @Test
     void bothLocalesSayTheSameThingsInTheSameOrder() {
         Map<String, String[]> table = CorpunkLangProvider.build();
