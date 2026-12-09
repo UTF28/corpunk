@@ -115,6 +115,27 @@ public final class LimbNbt {
     private LimbNbt() {
     }
 
+    /**
+     * The filed snapshot, as a side-car beside {@link #TAG_KEY} rather than inside the limb document.
+     *
+     * <p>Deliberately not part of {@link #SCHEMA} and not part of {@code LimbInstance}: the snapshot is a
+     * blob the item carries, not a fact about the limb, and keeping it out of the limb document is what
+     * lets an untouched limb keep producing byte-identical NBT. Its absence is normal - a limb too big for
+     * a stack keeps only the uuid, and the world holds the data.
+     */
+    public static final String KEY_BLOB = "corpunk_snapshot";
+
+    public static void writeSnapshot(CompoundTag stackTag, byte[] blob) {
+        if (stackTag == null || blob == null) return;
+        stackTag.putByteArray(KEY_BLOB, blob);
+    }
+
+    /** {@code null} when the stack carries no inline snapshot, which is the ordinary case. */
+    public static byte[] readSnapshot(@Nullable CompoundTag stackTag) {
+        if (stackTag == null || !stackTag.contains(KEY_BLOB, Tag.TAG_BYTE_ARRAY)) return null;
+        return stackTag.getByteArray(KEY_BLOB);
+    }
+
     public static CompoundTag toNbt(LimbInstance limb) {
         return toNbt(limb, new CompoundTag());
     }

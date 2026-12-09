@@ -4,6 +4,7 @@ import dev.utf28.corpunk.core.limb.LimbGeneration;
 import dev.utf28.corpunk.core.volume.ConnectorCell;
 import dev.utf28.corpunk.core.volume.LimbModification;
 import dev.utf28.corpunk.core.volume.LimbShape;
+import dev.utf28.corpunk.core.volume.Precision;
 import dev.utf28.corpunk.core.volume.UnitShape;
 import dev.utf28.corpunk.core.volume.Voxel;
 
@@ -64,6 +65,10 @@ public final class ShapeComposer {
         }
         Set<Voxel> cells = new TreeSet<>(preset.cells());
         for (LimbModification modification : generation.modifications()) {
+            // A pixel-precision modification describes detail inside a cube, not a cube that is gone.
+            // Removing it would shrink a limb level 1 already measured, and the snapshot level 2 reads
+            // would stop matching the limb it was taken from.
+            if (modification.precision() == Precision.PIXEL) continue;
             for (int packed : modification.cells()) {
                 cells.remove(new Voxel(LimbModification.cellX(packed), LimbModification.cellY(packed),
                         LimbModification.cellZ(packed)));

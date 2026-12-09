@@ -135,6 +135,21 @@ class ShapeComposerTest {
         assertEquals(Set.of(new Voxel(0, 0, 0), new Voxel(0, 1, 0)), derived.units().get(0).cells());
     }
 
+    /**
+     * Level 2 describes detail inside a cube. Removing the cube would shrink a limb level 1 already
+     * measured, and the snapshot level 2 reads would stop matching the limb it came from.
+     */
+    @Test
+    void aPixelModificationDoesNotRemoveACube() {
+        LimbModification pixel = new LimbModification(LimbModification.Kind.CUT, Precision.PIXEL,
+                new int[]{LimbModification.pack(0, 1, 0)}, 0L);
+
+        LimbShape derived = ShapeComposer.compose(POST, LimbGeneration.level2(List.of(pixel), SNAPSHOT));
+
+        assertEquals(4, derived.cellCount(), "pixel detail lives inside a cube; the cube is still there");
+        assertEquals(POST.digest(), derived.digest());
+    }
+
     @Test
     void anUnknownPresetComposesToNothing() {
         assertNull(ShapeComposer.compose(null, level1(missing(LimbModification.pack(0, 1, 0)))));

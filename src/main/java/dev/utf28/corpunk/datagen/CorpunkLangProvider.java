@@ -197,6 +197,15 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
         out.put(LimbDisplay.STAGE_PREFIX + "wilting", row("萎缩", "Wilting"));
         out.put(LimbDisplay.STAGE_PREFIX + "spoiled", row("腐败", "Spoiled"));
         out.put(LimbDisplay.STAGE_PREFIX + "desiccated", row("干尸化", "Desiccated"));
+        out.put("corpunk.command.identify.needs_limb", row("主手里必须是肢体", "Hold a limb in your main hand"));
+        out.put("corpunk.command.identify.unreadable",
+                row("这件肢体读不出来，无法鉴定", "This limb cannot be read, so it cannot be identified"));
+        out.put("corpunk.command.identify.unknown_shape",
+                row("找不到这条肢体的预设形状，无法鉴定", "No preset shape for this limb, so it cannot be identified"));
+        out.put("corpunk.command.identify.refused",
+                row("这一步现在做不了：二级鉴定必须建立在一级之上，且每条肢体只鉴定一次",
+                        "Not from here: level 2 needs a level-1 pass, and a limb is only identified once"));
+        out.put("corpunk.command.identify.done", row("%s 已鉴定为 %s", "%s identified as %s"));
         return out;
     }
 
