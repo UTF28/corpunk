@@ -1,6 +1,7 @@
 package dev.utf28.corpunk.volume;
 
 import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.core.volume.CellTrait;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Orientation;
 import dev.utf28.corpunk.core.volume.Voxel;
@@ -63,13 +64,13 @@ public final class VolumeAutoPack {
 
         int used = 0;
         for (LimbInstance limb : queue) {
-            LimbShape shape = container.shapeOf(limb.shapeId());
+            LimbShape shape = container.shapeOf(limb);
             if (shape == null) {
                 incomplete.add(limb.shapeId());
                 continue;
             }
             Spot spot = findSpot(container, shape, limb.id().toString());
-            if (spot == null || !container.place(limb, spot.origin(), spot.orientation())) {
+            if (spot == null || !container.place(limb, spot.origin(), spot.orientation(), CellTrait.STORABLE)) {
                 incomplete.add(limb.shapeId());
                 continue;
             }
@@ -83,6 +84,9 @@ public final class VolumeAutoPack {
      * Lowest cell wins, orientation is the tiebreak - the same rule {@code Packer} documents, because a
      * player scanning the 2D slices expects a repacked limb to appear on the earliest layer, not at whatever
      * rotation happened to be tried first.
+     *
+     * <p>The requirement is {@link CellTrait#STORABLE} rather than editable: a repack is the container
+     * putting its own pile away, so it may use the storage-only half of a bag that a hand edit may not.
      */
     private static Spot findSpot(IVolumeContainer container, LimbShape shape, String key) {
         int w = container.grid().width();
@@ -94,7 +98,9 @@ public final class VolumeAutoPack {
                     Voxel origin = new Voxel(x, y, z);
                     for (Orientation orientation : Orientation.all()) {
                         if (!shape.allows(orientation)) continue;
-                        if (!container.check(shape, origin, orientation, key).allowed()) continue;
+                        if (!container.check(shape, origin, orientation, key, CellTrait.STORABLE).allowed()) {
+                            continue;
+                        }
                         return new Spot(origin, orientation);
                     }
                 }
@@ -104,7 +110,7 @@ public final class VolumeAutoPack {
     }
 
     private static int cellsOf(IVolumeContainer container, LimbInstance limb) {
-        LimbShape shape = container.shapeOf(limb.shapeId());
+        LimbShape shape = container.shapeOf(limb);
         return shape == null ? 0 : shape.cellCount();
     }
 

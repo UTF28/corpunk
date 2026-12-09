@@ -75,6 +75,15 @@ public interface IVolumeContainer {
     boolean place(LimbInstance limb, Voxel origin, Orientation orientation);
 
     /**
+     * As {@link #place(LimbInstance, Voxel, Orientation)} with a per-cell trait requirement, which is
+     * how auto-pack stores into cells a player may not edit by hand. The default drops the
+     * requirement so an implementation that predates traits keeps its old answer.
+     */
+    default boolean place(LimbInstance limb, Voxel origin, Orientation orientation, int requiredTraits) {
+        return place(limb, origin, orientation);
+    }
+
+    /**
      * One quarter turn about one grid axis, in place.
      *
      * @param direction the {@code RotationAxis} ordinal (0=X, 1=Y, 2=Z); the origin is kept, so a

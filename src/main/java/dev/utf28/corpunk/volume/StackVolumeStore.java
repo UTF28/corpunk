@@ -1,10 +1,12 @@
 package dev.utf28.corpunk.volume;
 
+import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 
+import javax.annotation.Nullable;
 import java.util.function.Function;
 
 /**
@@ -38,12 +40,29 @@ public final class StackVolumeStore {
      */
     public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
                                            int width, int height, int depth, int maxEdge) {
+        return readRoot(root, shapes, width, height, depth, maxEdge, null);
+    }
+
+    /**
+     * As {@link #readRoot(CompoundTag, Function, int, int, int, int)} with the host's trait map, applied
+     * after the grid exists so a save that places a limb outside the editable area still loads.
+     *
+     * <p>Traits never reach the tag: they are re-derived on every read, which is what keeps a bag's
+     * editable half out of the save and out of {@code /data get}.
+     */
+    public static VolumeContainer readRoot(CompoundTag root, Function<String, LimbShape> shapes,
+                                           int width, int height, int depth, int maxEdge,
+                                           @Nullable CellTraitMap traits) {
+        VolumeContainer container;
         if (root == null || !root.contains(VolumeNbt.KEY)) {
-            return VolumeContainer.fresh(width, height, depth, shapes);
+            container = VolumeContainer.fresh(width, height, depth, shapes);
+        } else {
+            // getCompound yields an empty tag for a non-compound value; read() then rejects the document
+            // and the container arrives read-only with the pointer that explains why.
+            container = VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, maxEdge);
         }
-        // getCompound yields an empty tag for a non-compound value; read() then rejects the document
-        // and the container arrives read-only with the pointer that explains why.
-        return VolumeContainer.fromTag(root.getCompound(VolumeNbt.KEY), shapes, maxEdge);
+        if (traits != null) traits.applyTo(container.grid());
+        return container;
     }
 
     /**
@@ -61,14 +80,23 @@ public final class StackVolumeStore {
 
     public static VolumeContainer load(ItemStack stack, Function<String, LimbShape> shapes,
                                        int width, int height, int depth, int maxEdge) {
+        return load(stack, shapes, width, height, depth, maxEdge, null);
+    }
+
+    public static VolumeContainer load(ItemStack stack, Function<String, LimbShape> shapes,
+                                       int width, int height, int depth, int maxEdge,
+                                       @Nullable CellTraitMap traits) {
         if (stack == null || stack.isEmpty()) {
-            return VolumeContainer.fresh(width, height, depth, shapes);
+            VolumeContainer fresh = VolumeContainer.fresh(width, height, depth, shapes);
+            if (traits != null) traits.applyTo(fresh.grid());
+            return fresh;
         }
-        return readRoot(stack.getOrCreateTag(), shapes, width, height, depth, maxEdge);
+        return readRoot(stack.getOrCreateTag(), shapes, width, height, depth, maxEdge, traits);
     }
 
     public static VolumeContainer loadBag(ItemStack stack, Function<String, LimbShape> shapes) {
-        return load(stack, shapes, BAG_WIDTH, BAG_HEIGHT, BAG_DEPTH, VolumeGrid.MAX_EDGE_DEFAULT);
+        return load(stack, shapes, BAG_WIDTH, BAG_HEIGHT, BAG_DEPTH, VolumeGrid.MAX_EDGE_DEFAULT,
+                TraitMaps.specimenBag());
     }
 
     /** Writes the whole document, so a rejected edit never appears here; {@code toTag()} is all-or-nothing. */

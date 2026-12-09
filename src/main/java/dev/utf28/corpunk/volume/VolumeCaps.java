@@ -1,5 +1,6 @@
 package dev.utf28.corpunk.volume;
 
+import dev.utf28.corpunk.core.volume.CellTraitMap;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import dev.utf28.corpunk.shape.ShapeIndex;
@@ -40,12 +41,17 @@ public final class VolumeCaps {
 
     /** Attach to a stack from {@code IForgeItem.initCapabilities}. */
     public static ICapabilityProvider forStack(ItemStack stack) {
-        return new StackVolumeProvider(stack, ShapeIndex.lookup(), BAG, VolumeGrid.MAX_EDGE_DEFAULT);
+        return new StackVolumeProvider(stack, ShapeIndex.lookup(), BAG, VolumeGrid.MAX_EDGE_DEFAULT,
+                TraitMaps.specimenBag());
     }
 
+    /**
+     * A host of another shape and size, with no trait map: every cell keeps {@code CellTrait.DEFAULT},
+     * which is the behaviour a container had before traits existed.
+     */
     public static ICapabilityProvider forStack(ItemStack stack, Function<String, LimbShape> shapes,
                                                int width, int height, int depth, int maxEdge) {
-        return new StackVolumeProvider(stack, shapes, new int[]{width, height, depth}, maxEdge);
+        return new StackVolumeProvider(stack, shapes, new int[]{width, height, depth}, maxEdge, null);
     }
 
     /** The container a stack exposes; throws when the stack carries no volume at all. */
@@ -73,17 +79,21 @@ public final class VolumeCaps {
         private final Function<String, LimbShape> shapes;
         private final int[] dims;
         private final int maxEdge;
+        @Nullable
+        private final CellTraitMap traits;
 
         @Nullable
         private CompoundTag boundRoot;
         @Nullable
         private VolumeContainer container;
 
-        StackVolumeProvider(ItemStack stack, Function<String, LimbShape> shapes, int[] dims, int maxEdge) {
+        StackVolumeProvider(ItemStack stack, Function<String, LimbShape> shapes, int[] dims, int maxEdge,
+                            @Nullable CellTraitMap traits) {
             this.stack = stack;
             this.shapes = shapes;
             this.dims = dims;
             this.maxEdge = maxEdge;
+            this.traits = traits;
         }
 
         @Override
@@ -98,14 +108,16 @@ public final class VolumeCaps {
             if (stack.isEmpty()) {
                 // EMPTY has no tag of its own; answering with a fresh container would invite edits
                 // that vanish, which is worse than an empty capability.
-                return VolumeContainer.fresh(dims[0], dims[1], dims[2], shapes);
+                VolumeContainer empty = VolumeContainer.fresh(dims[0], dims[1], dims[2], shapes);
+                if (traits != null) traits.applyTo(empty.grid());
+                return empty;
             }
             CompoundTag root = stack.getTag();
             if (container != null && boundRoot == root) {
                 return container;
             }
             VolumeContainer next = StackVolumeStore.readRoot(root == null ? new CompoundTag() : root,
-                    shapes, dims[0], dims[1], dims[2], maxEdge);
+                    shapes, dims[0], dims[1], dims[2], maxEdge, traits);
             next.onChanged(() -> writeBack(next));
             container = next;
             boundRoot = root;

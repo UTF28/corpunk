@@ -4,6 +4,7 @@ import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.net.EditQueue;
 import dev.utf28.corpunk.core.net.EditQueue.IntentKind;
 import dev.utf28.corpunk.core.net.EditQueue.Verdict;
+import dev.utf28.corpunk.core.volume.CellTrait;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.Orientation;
 import dev.utf28.corpunk.core.volume.PlacementCheck;
@@ -232,16 +233,16 @@ public final class VolumeEditCoordinator {
             case PLACE: {
                 LimbInstance limb = looseOf(container, request.subject());
                 if (limb == null) return "UNKNOWN_LIMB";
-                LimbShape shape = container.shapeOf(limb.shapeId());
+                LimbShape shape = container.shapeOf(limb);
                 if (shape == null) return "UNKNOWN_SHAPE";
                 PlacementCheck check = container.check(shape, pos(request), orientation(request),
-                        limb.id().toString());
+                        limb.id().toString(), CellTrait.EDITABLE);
                 if (!check.allowed()) return check.status().name();
                 return container.place(limb, pos(request), orientation(request)) ? null : "PLACEMENT_FAILED";
             }
             case MOVE: {
-                PlacementCheck check = container.check(container.shapeOf(shapeOf(container, request.subject())),
-                        pos(request), orientation(request), request.subject());
+                PlacementCheck check = container.check(shapeOf(container, request.subject()),
+                        pos(request), orientation(request), request.subject(), CellTrait.EDITABLE);
                 if (!check.allowed()) return check.status().name();
                 return container.move(request.subject(), pos(request), orientation(request))
                         ? null : "PLACEMENT_FAILED";
@@ -249,8 +250,8 @@ public final class VolumeEditCoordinator {
             case ROTATE: {
                 Orientation next = rotateTarget(container, request);
                 if (next == null) return "ORIENTATION_FORBIDDEN";
-                PlacementCheck check = container.check(container.shapeOf(shapeOf(container, request.subject())),
-                        nextOrigin(container, request), next, request.subject());
+                PlacementCheck check = container.check(shapeOf(container, request.subject()),
+                        nextOrigin(container, request), next, request.subject(), CellTrait.EDITABLE);
                 if (!check.allowed()) return check.status().name();
                 return container.rotate(request.subject(), request.axis()) ? null : "PLACEMENT_FAILED";
             }
@@ -317,9 +318,9 @@ public final class VolumeEditCoordinator {
         return container.limbs().get(subject);
     }
 
-    private static String shapeOf(IVolumeContainer container, String key) {
-        LimbInstance limb = container.limbs().get(key);
-        return limb == null ? "" : limb.shapeId();
+    /** The geometry the subject actually occupies, which is not always the shape its id names. */
+    private static LimbShape shapeOf(IVolumeContainer container, String key) {
+        return container.shapeOf(container.limbs().get(key));
     }
 
     private static Voxel pos(Request request) {
