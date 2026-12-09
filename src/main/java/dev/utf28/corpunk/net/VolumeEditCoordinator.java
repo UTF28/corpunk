@@ -262,6 +262,14 @@ public final class VolumeEditCoordinator {
                 if (packed.nothingHappened()) return "NO_CAPACITY";
                 return packed.complete() ? null : "PACK_INCOMPLETE";
             }
+            case TIDY: {
+                // Same shape of answer, different question: tidy also re-decides where the limbs already in
+                // the grid sit, so a bag that was already full and messy reports nothing to do only when it
+                // truly had nothing to rearrange.
+                VolumeAutoPack.Result tidied = VolumeAutoPack.tidy(container);
+                if (tidied.nothingHappened()) return "NO_CAPACITY";
+                return tidied.complete() ? null : "PACK_INCOMPLETE";
+            }
             case REMOVE:
                 return container.remove(request.subject()) ? null : "UNKNOWN_LIMB";
             default:

@@ -36,14 +36,14 @@ class WireKindTest {
     }
 
     @Test
-    void nineIntentsAndFiveStates() {
+    void tenIntentsAndFiveStates() {
         int c2s = 0;
         int s2c = 0;
         for (WireKind kind : WireKind.values()) {
             if (kind.side() == WireKind.Side.C2S) c2s++;
             else s2c++;
         }
-        assertEquals(9, c2s, "the nine edit intents the protocol doc names");
+        assertEquals(10, c2s, "the ten edit intents the protocol doc names");
         assertEquals(5, s2c, "snapshot, error, data sync, limb state, identify");
     }
 

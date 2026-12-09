@@ -23,7 +23,7 @@ public enum WireKind {
 
     /** Client says "my mirror is at revision N or I have none"; server answers with a full snapshot. */
     C2S_REQUEST_SNAPSHOT(1, Side.C2S),
-    /** The nine intent messages. They are declared before their codecs exist so the id space is settled. */
+    /** The ten intent messages. They are declared before their codecs exist so the id space is settled. */
     C2S_PLACE(2, Side.C2S),
     C2S_REMOVE(3, Side.C2S),
     C2S_ROTATE(4, Side.C2S),
@@ -42,7 +42,16 @@ public enum WireKind {
     /** String keys only: attribute ids, limb ids, curve keys. Never a numeric registry id. */
     S2C_DATA_SYNC(13, Side.S2C),
     /** What a scan of an entity found, for the identify flow. */
-    S2C_IDENTIFY(14, Side.S2C);
+    S2C_IDENTIFY(14, Side.S2C),
+
+    /**
+     * Re-decide the whole layout, placed limbs included; a second one supersedes the first.
+     *
+     * <p>Declared last rather than beside the other intents because it was added after the S2C block was
+     * already on the wire: taking id 10 would have shifted five live discriminants, which is the one
+     * mistake this table exists to make impossible. Declaration order is id order for the same reason.
+     */
+    C2S_TIDY(15, Side.C2S);
 
     /** Which side is allowed to send a kind; a peer that sends the other way is dropped, not trusted. */
     public enum Side {
@@ -54,7 +63,7 @@ public enum WireKind {
     }
 
     /** Highest declared id; also the size of the id space, since the ids are contiguous from 1. */
-    public static final int MAX_ID = 14;
+    public static final int MAX_ID = 15;
 
     private final int id;
     private final Side side;
