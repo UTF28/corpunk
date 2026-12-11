@@ -14,7 +14,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * {@code core/**} is the cheap half of the mod to test, because it is the half with no Minecraft in
  * it. Once one stray import lands there, every future test needs a game. This gate keeps that from
- * decaying through convenience, and covers the three {@code shape/} classes that were deliberately
+ * decaying through convenience, and covers the seven {@code shape/} classes that were deliberately
  * written game-free for the same reason. The shipped read chain is not one of them: {@code data/} needs
  * Gson and {@code ResourceLocation}, so its tests belong to L2.
  */
