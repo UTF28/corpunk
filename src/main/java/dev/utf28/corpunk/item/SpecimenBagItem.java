@@ -27,9 +27,11 @@ import java.util.List;
  * rather than flavour: two bags in one stack would share one tag, so two bags would be one bag with
  * two views.
  *
- * <p>Opening the volume screen is D3's work (it needs {@code VolumeMenu}); until then this item is
- * verified with {@code /data get entity @s SelectedItem.tag.corpunk_volume}, which works precisely
- * because the storage <em>is</em> the tag.
+ * <p>{@code use()} opens {@code VolumeMenu} server-side, so the bag is storage plus a viewer. Editing
+ * is deliberately not here: the operating table owns 3D editing, and this item stays a plain limb
+ * container. Contents are still readable with
+ * {@code /data get entity @s SelectedItem.tag.corpunk_volume}, which works precisely because the
+ * storage <em>is</em> the tag.
  */
 public final class SpecimenBagItem extends Item {
     @Override

@@ -11,8 +11,8 @@ import net.minecraftforge.eventbus.api.IEventBus;
  * package, instead of touching the class both collaborators build on.
  *
  * <p>Order is the order the loader will fire {@code RegisterEvent}s in, which matters for nothing today
- * (Forge drains registries independently) and for readability always: items, attributes, tabs, entities -
- * the same order the packages are documented in {@code docs/dev/接口契约.md}.
+ * (Forge drains registries independently) and for readability always: menus, items, attributes, tabs,
+ * entities - the same order the packages are documented in {@code docs/dev/接口契约.md}.
  */
 public final class ModRegistries {
 
