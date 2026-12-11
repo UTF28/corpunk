@@ -199,7 +199,7 @@ $env:CORPUNK_JDK = 'C:\Program Files\Microsoft\jdk-25.0.2+10'
 | 方向 | 以前期什么能力为起点 | 进入条件或首个可见样例 |
 |---|---|---|
 | 第二阶段的肢体后处理 | 手术台工具槽、体素区域、可编辑的候选数据 | 先完成一项可见处理，比如在局部截面分割或识别接口，再接不同精度与分割结果。 |
-| 麻袋及简易说明预览 | 通用归属转移、肢体物品与共用形状显示 | 麻袋按普通肢体存储启用，可直接收取离体件。物品说明增加轻量静态模型预览，再验复杂件成本。 |
+| 麻袋及简易说明预览 | 通用归属转移、肢体物品与共用形状显示 | 麻袋保持现有存储宿主（`SpecimenBagItem` 已是 4×6×4 `IVolumeContainer` 并已 `openMenu`），不做编辑界面；可直接收取离体件。物品说明增加轻量静态模型预览，再验复杂件成本。 |
 | 自然生长与连接 | 生物移植、接口识别和体素归属 | 先做一个能自然接合的部件对。通过工具介入生长、再引入引导生成和精细连接。 |
 | 时间与维持 | 现实时间基线、工具与状态判断 | 选择一项保鲜或供血效果，验证状态更替前后正确分段及属性刷新节奏。感染和工业/血肉科技以维护难度体现软限制。 |
 | 内循环及电路编辑 | 可辨认的结构接口与生命体装载 | 在物理体素里连接一条血管，观察两种管径的占位和供给差异。再接神经、魔力与电子模拟式观察视图。 |
@@ -214,3 +214,43 @@ $env:CORPUNK_JDK = 'C:\Program Files\Microsoft\jdk-25.0.2+10'
 > 使用现有 Corpunk 工程，并以本文件为任务依据。读取当前分支、工作区状态、环境文档和负责阶段的源码。先确认双方都能用同一份僵尸躯干样例做测试。LimDN 侧从 PR 1 和 PR 3 的生成、分割与选件开始。UTF28 侧从 PR 1 和 PR 2 的状态、安装、替换与身体外观开始。各任务保留现有入口和历史数据的读取路径，选择能完成当前玩家动作的最少实现。每完成一个独立小任务，给出真实入口、复现步骤、实际验证结果和剩余依赖。由审阅人分支合并后继续下一任务。涉及功能变化的代码沿仓库现有风格完成，校验重点覆盖重叠失败、物品归属和回读。
 
 外部实现参考见 [Forge 方块实体](https://docs.minecraftforge.net/en/1.20.1/blockentities/)、[Forge 菜单](https://docs.minecraftforge.net/en/1.20.1/gui/menus/)和 [Forge SimpleImpl](https://docs.minecraftforge.net/en/1.20.1/networking/simpleimpl/)。
+
+## 11. 实施前勘误与补充（2026-12-11）
+
+本节在 `b1f8d72` 上逐条核对源码后追加。与前文冲突时**以本节为准**。
+
+### 11.1 已核实成立的部分
+
+- §2、§4、§5、§6、§7 引用的类与方法**全部存在，无虚构类名**。已核对：`AnatomyIndex`、`LimbInstanceFactory`、`LimbDisplay`、`CorpseLedger`、`GraftService`、`HostAttributeSink`、`LimbBody.at(socket)`（`body/LimbBody.java:233`）、`CorpseEntity.interact` 返回 `PASS`（`corpse/CorpseEntity.java:198`）、`/corpunk graft hand` 已注册且保留手持物（`command/CorpunkCommand.java:152-157,611-615`）、`Orientation` 的 24 向与 `index()`（`core/volume/Orientation.java:7,43,81`）、`VolumeNbt` 的 `O`（`volume/VolumeNbt.java:49`）、`LimbNbt.KEY_BLOB`（`util/LimbNbt.java:126`）。
+- 工具链：本机系统只装了 JDK 25；toolchain 17 已由 `scripts/provision-jdk17.sh` 落在 `~/.corpunk-tools/jdk17`，并写进 `~/.gradle/gradle.properties` 的 `org.gradle.java.installations.paths`（`auto-download=false`）。`build.gradle:18` 的 `languageVersion = 17` 因此可满足。
+
+### 11.2 需要修正的 7 处
+
+| # | 位置 | 问题 | 修正 |
+|---|---|---|---|
+| 1 | §8.3 | 复验命令未写明 toolchain 17 的前置条件 | 未注册时 `auto-download=false` 会**直接失败**，不是挂起；挂起只发生在 auto-download 开启、foojay 重定向到 github.com 时。新机器先跑 `bash scripts/provision-jdk17.sh`，再 `sh gradlew --stop` |
+| 2 | §2 末段 | 「`GridOps.apply` 的现有回放」措辞暗示它在线上路径 | `GridOps.apply` 在 main 中**生产零调用者**，只有 `VolumeGridTest.java:210` 调用。§8.2「连续放置异常」因此只能单测，无法进游戏 |
+| 3 | §2「网格与容器」行 | 未指出客户端没有网格解析 | `client/ClientVolumeMirror` 不存在；`ClientBodyMirror.volume()`（`client/ClientBodyMirror.java:94`）只存 CompoundTag。PR 4 必须新建客户端网格解析，工作量高于表内描述 |
+| 4 | §4.1、§4.2、§7 | 三处要改 `core/**` 却未标契约 PR | `CorpseEntry` 增按部位取用状态（`core/corpse/CorpseEntry.java:28`）、原生/缺失三态（`body/BodyNbt.java:110` 升版 + `core/body/SocketOccupancy`）、衰减单位（`core/decay/DecayModel` + `core/corpse/CorpseEntry.java:47,82`）一律按契约 PR + 两人互审 + ADR 处理 |
+| 5 | §4.1、§5.1 | 假定方块实体可用 | 仓库**零方块支持**：无 `ModBlocks`、无任何 `BlockEntity`，`registry/ModRegistries.java:26-30` 只注册 menus/items/attributes/tabs/entities，也没有 block model 与 loot 的 datagen provider。PR 3 要先搭方块和对应 provider |
+| 6 | §9 | 「麻袋按普通肢体存储启用」与现状矛盾 | 已就地改为「保持现有存储宿主，不做编辑界面」 |
+| 7 | 全文 | 基线写 `b1f8d72` 但本地未同步 | 2026-12-11 已同步：`main` = `b1f8d72`，其后只新增 docs 提交，前文行号仍成立 |
+
+### 11.3 仍存在、需在本阶段修的 4 条缺陷
+
+| 缺陷 | 证据 | 归属 |
+|---|---|---|
+| 互换位置时增量回放中断：先移除 A，再放到仍被 B 占用的位置，抛异常后 A 已从摆放表消失 | `core/volume/GridOps.java:51-61` + `core/volume/VolumeGrid.java:345` | `core/` → 契约 PR |
+| `VolumeGrid.place` 半写入：逐格 `occupied.set` 之后才 `placements.put` | `core/volume/VolumeGrid.java:337-351` | `core/` → 契约 PR |
+| 快照身份与修订粒度不足：包只带玩家 UUID；`ClientBodyMirror` 单槽且忽略 hostId，`RevisionGuard` 丢弃较低 revision，换袋会被当旧包；松散栏只置 dirty 不推 revision | `net/S2CVolumeSnapshot.java:26`、`client/ClientBodyMirror.java:66-76`、`core/net/RevisionGuard.java:32-35`、`menu/VolumeDataSlots.java:102-104`、`volume/VolumeContainer.java:295-312` | 动 `core/net` 则契约 PR |
+| 内联鉴定快照在槽位转换中脱离实例：`KEY_BLOB` 在物品根且不入 SCHEMA，`stackFor` 只写 `LimbNbt.wrap` | `util/LimbNbt.java:126`、`item/LimbItem.java:36-40`、`menu/VolumeDataSlots.java:47,67` | 不必动 `core/` |
+
+### 11.4 待拍板
+
+1. 方块与方块实体是否新建 `ModBlocks` 加 block model/loot datagen provider（需与 ADR-0007「随包数据只由 datagen 产出」对齐）。
+2. `CorpseEntry` 的取用状态：改 record 组件（破坏性契约变更），还是新增旁路 SavedData。
+3. 快照包加容器/会话身份属于线上格式变更，是否新开 ADR（`docs/adr/README.md:19` 已把「增量快照」预留给 0011）。
+4. ADR 编号：`docs/adr/README.md:19` 的候选已占用 0009–0012，本阶段新增的生成与存储 ADR 建议取 0013/0014。
+5. `src/main/resources` 是否允许出现方块 blockstate/model（`LangSyncTest.theAuthoredTreeHoldsNoShippedData` 只守 lang/anatomy/limb_shape/tags 四个目录）。
+6. 许可证仍是发布 jar 前的硬阻塞（`docs/design/玩法总纲.md` §8）。
+
