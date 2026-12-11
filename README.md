@@ -36,7 +36,7 @@ bash scripts/provision-jdk8.sh     # 投喂 FG 的 Disco 缓存；映射生成�
 | [docs/dev/体积与渲染.md](docs/dev/体积与渲染.md) | 体素粒度、烘焙管线、渲染即体积 |
 | [docs/design/玩法总纲.md](docs/design/玩法总纲.md) | 玩法边界、与 Cyberware 的差异化 |
 | [docs/test/测试规范.md](docs/test/测试规范.md) | 四层探针（javac → 离线单测 → Gradle 单测 → 游戏内）、确定性与性能断言、人工验收清单 |
-| [docs/adr/](docs/adr/) | 六个不可逆决定（工具链、粒度、尸体存储、形状数据流、卸载精确性、GeckoLib 纪律） |
+| [docs/adr/](docs/adr/) | 八个不可逆决定（工具链、体素粒度、尸体实体与台账、形状数据流、属性聚合与卸载精确性、GeckoLib 软依赖隔离、数据生成归属、身体存盘格式） |
 
 ## 构建脚本注意
 
