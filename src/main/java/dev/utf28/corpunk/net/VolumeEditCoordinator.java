@@ -282,8 +282,8 @@ public final class VolumeEditCoordinator {
     private static void pushSnapshot(ServerPlayer player, IVolumeContainer container) {
         CompoundTag tag = container instanceof dev.utf28.corpunk.volume.VolumeContainer concrete
                 ? concrete.toTag() : new CompoundTag();
-        CorpunkChannel.sendToPlayer(new S2CVolumeSnapshot(player.getUUID(), container.grid().revision(), tag),
-                player);
+        CorpunkChannel.sendToPlayer(new S2CVolumeSnapshot(player.getUUID(), container.grid().revision(),
+                SnapshotOrder.next(), tag), player);
     }
 
     private static void pushError(ServerPlayer player, IVolumeContainer container, String code, String subject) {

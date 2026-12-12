@@ -85,12 +85,13 @@ class CorpunkWireCodecTest {
     @Test
     void aVolumeSnapshotToleratesNoHostAndNoTag() {
         FriendlyByteBuf buf = buffer();
-        S2CVolumeSnapshot.encode(new S2CVolumeSnapshot(null, 0, null), buf);
+        S2CVolumeSnapshot.encode(new S2CVolumeSnapshot(null, 0, 0, null), buf);
         S2CVolumeSnapshot back = S2CVolumeSnapshot.decode(buf);
         assertNotNull(back);
         assertNull(back.hostId());
         assertNull(back.volume());
         assertEquals(0, back.revision());
+        assertEquals(0, back.sequence());
     }
 
     @Test
@@ -99,11 +100,12 @@ class CorpunkWireCodecTest {
         tag.putInt("V", 1);
         tag.putIntArray("Occ", new int[]{1, 2, 4});
         FriendlyByteBuf buf = buffer();
-        S2CVolumeSnapshot.encode(new S2CVolumeSnapshot(HOST, 5, tag), buf);
+        S2CVolumeSnapshot.encode(new S2CVolumeSnapshot(HOST, 5, 9, tag), buf);
         S2CVolumeSnapshot back = S2CVolumeSnapshot.decode(buf);
         assertNotNull(back);
         assertEquals(HOST, back.hostId());
         assertEquals(5, back.revision());
+        assertEquals(9, back.sequence(), "the hand-out order travels beside the grid revision, not inside it");
         assertEquals(tag, back.volume());
     }
 

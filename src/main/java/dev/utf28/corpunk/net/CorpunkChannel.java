@@ -254,7 +254,8 @@ public final class CorpunkChannel {
             case S2C_LIMB_STATE -> new dev.utf28.corpunk.body.S2CLimbState(
                     dev.utf28.corpunk.body.S2CLimbState.FORMAT, host, 3, "minecraft:zombie",
                     List.of("arm_l"), List.of(), List.of());
-            case S2C_VOLUME_SNAPSHOT -> new S2CVolumeSnapshot(host, 3, new net.minecraft.nbt.CompoundTag());
+            case S2C_VOLUME_SNAPSHOT -> new S2CVolumeSnapshot(host, 3, 7,
+                    new net.minecraft.nbt.CompoundTag());
             case S2C_VOLUME_ERROR -> new S2CVolumeError("N0005", "corpunk:left_arm", 3);
             case S2C_DATA_SYNC -> new S2CDataSync(List.of("corpunk:limb_mass"),
                     List.of("corpunk:left_arm"), List.of("corpunk:default"));

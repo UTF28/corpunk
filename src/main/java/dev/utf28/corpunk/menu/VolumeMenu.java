@@ -6,6 +6,7 @@ import dev.utf28.corpunk.item.SpecimenBagItem;
 import dev.utf28.corpunk.net.CorpunkChannel;
 import dev.utf28.corpunk.net.S2CVolumeError;
 import dev.utf28.corpunk.net.S2CVolumeSnapshot;
+import dev.utf28.corpunk.net.SnapshotOrder;
 import dev.utf28.corpunk.registry.ModMenus;
 import dev.utf28.corpunk.volume.IVolumeContainer;
 import dev.utf28.corpunk.volume.StackVolumeStore;
@@ -254,7 +255,8 @@ public final class VolumeMenu extends AbstractContainerMenu implements MenuProvi
         if (!(container instanceof dev.utf28.corpunk.volume.VolumeContainer stored)
                 || !(editor instanceof net.minecraft.server.level.ServerPlayer server)) return;
         CorpunkChannel.sendToPlayer(
-                new S2CVolumeSnapshot(server.getUUID(), stored.grid().revision(), stored.toTag()), server);
+                new S2CVolumeSnapshot(server.getUUID(), stored.grid().revision(), SnapshotOrder.next(),
+                        stored.toTag()), server);
     }
 
     private void pushError(String subject) {

@@ -22,14 +22,17 @@ import java.util.concurrent.atomic.AtomicInteger;
  * fact about a body arrives through {@code net/}, and this map is the authority on the client for exactly the
  * duration of the connection.
  *
- * <p><b>Every write is revision-gated.</b> Snapshots are pushed from join, from respawn, and in answer to a
- * request; a request can be answered after a newer push has already landed. Without the gate the older document
- * wins simply because it arrived last, which is the "my limb disappeared then came back" bug. {@link
- * RevisionGuard#applies(int, int)} is the rule, and its tests are why the rule lives in {@code core/}.
+ * <p><b>Every write is gated, but the two halves are gated by different numbers.</b> A body is one host's, and
+ * its revision only ever grows, so the revision orders body packets. A volume document is whichever bag the
+ * server last pushed, and a grid revision says nothing about which bag that is - a second bag edited less often
+ * than the first would look older than it is. So a volume snapshot is gated on {@link
+ * S2CVolumeSnapshot#sequence()}, the order the server handed it out in, and the grid revision travels with the
+ * document for the edit that names the state it was computed against. {@link RevisionGuard#applies(int, int)} is
+ * the rule for both, and its tests are why the rule lives in {@code core/}.
  *
- * <p><b>Nothing here is cleared on disconnect by design.</b> The next login pushes a fresh document for the
- * local player before any screen reads it, so a stale entry cannot be shown - and wiping the map from a
- * network-event handler would race the handler that is still applying the last packet.
+ * <p><b>The volume half is emptied on login.</b> The hand-out order belongs to one server process, so a mirror
+ * kept across a world exit would refuse every packet of the next world. Bodies need no such thing: the next
+ * login pushes a fresh document for the local player before any screen reads it.
  */
 public final class ClientBodyMirror {
 
@@ -65,10 +68,10 @@ public final class ClientBodyMirror {
 
     public static boolean applyVolume(S2CVolumeSnapshot snapshot) {
         S2CVolumeSnapshot held = volume;
-        int seen = held == null ? RevisionGuard.UNSEEN : held.revision();
-        if (!RevisionGuard.applies(seen, snapshot.revision())) {
+        int seen = held == null ? RevisionGuard.UNSEEN : held.sequence();
+        if (!RevisionGuard.applies(seen, snapshot.sequence())) {
             STALE.incrementAndGet();
-            CP.log().debug("corpunk volume packet {}", RevisionGuard.describe(seen, snapshot.revision()));
+            CP.log().debug("corpunk volume packet {}", RevisionGuard.describe(seen, snapshot.sequence()));
             return false;
         }
         volume = snapshot;
@@ -114,7 +117,7 @@ public final class ClientBodyMirror {
         return STALE.get();
     }
 
-    /** Test and debug hook: a re-login should start from an empty mirror. */
+    /** Empties the mirror. Called when a connection begins, and by tests that need a clean slate. */
     public static void reset() {
         BODIES.clear();
         volume = null;
