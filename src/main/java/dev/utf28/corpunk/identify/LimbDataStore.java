@@ -86,6 +86,36 @@ public final class LimbDataStore {
     }
 
     /**
+     * Re-files the inline snapshot a stack tag is about to lose.
+     *
+     * <p>An inline blob sits beside {@code corpunk_limb} rather than inside the limb document, so the moment
+     * a stack becomes a {@link LimbInstance} - which is exactly what the pile slots do - the blob has nowhere
+     * to go and would simply stop existing. Call this before such a conversion: the blob is filed under the
+     * key the generation already carries, so {@link #find} keeps answering for a limb that is inside a bag
+     * rather than in a hand.
+     *
+     * <p>The tag itself is left alone. The stack may still be on screen, and a second copy costs bytes rather
+     * than correctness because {@link #find} reads the stack first.
+     *
+     * <p>Server thread only: the menu calls it from {@code writeBackTo}, which is gated on the editor being a
+     * {@code ServerPlayer}. With no server there is no world to write into, so the blob stays resident and the
+     * next flush files it.
+     */
+    public static void absorb(@Nullable CompoundTag stackTag) {
+        byte[] blob = LimbNbt.readSnapshot(stackTag);
+        if (blob == null) return;
+        LimbInstance limb = LimbNbt.unwrap(stackTag);
+        if (limb == null || !limb.generation().isIdentified()) return;
+        UUID key = limb.generation().snapshotKey();
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) {
+            CACHE.put(key, blob);
+            return;
+        }
+        worldStore(server).put(key, blob);
+    }
+
+    /**
      * Writes everything resident. Called on a threshold, on a world save and on server stop; safe to call
      * when there is nothing to write.
      */
@@ -113,12 +143,17 @@ public final class LimbDataStore {
                 LimbNbt.writeSnapshot(target.getOrCreateTag(), entry.payload());
             } else {
                 world.put(entry.key(), entry.payload());
-                if (target != null) {
+                if (target == null) {
+                    // A limb sitting in a bag is not an inventory stack, so "nothing to carry it" is an
+                    // ordinary destination rather than the size failure the warning below is about.
+                    CP.log().debug("corpunk snapshot {} is not on any online limb stack; it is stored "
+                            + "in the world", entry.key());
+                } else {
                     CompoundTag tag = target.getTag();
                     if (tag != null) tag.remove(LimbNbt.KEY_BLOB);
+                    CP.log().warn("corpunk snapshot {} is {} bytes, which an item stack cannot carry; it is "
+                            + "stored in the world and the limb keeps only its uuid", entry.key(), entry.bytes());
                 }
-                CP.log().warn("corpunk snapshot {} is {} bytes, which an item stack cannot carry; it is "
-                        + "stored in the world and the limb keeps only its uuid", entry.key(), entry.bytes());
             }
         }
         world.setDirty();

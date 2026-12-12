@@ -1,6 +1,7 @@
 package dev.utf28.corpunk.menu;
 
 import dev.utf28.corpunk.core.limb.LimbInstance;
+import dev.utf28.corpunk.identify.LimbDataStore;
 import dev.utf28.corpunk.item.LimbItem;
 import dev.utf28.corpunk.volume.IVolumeContainer;
 import net.minecraft.world.SimpleContainer;
@@ -56,10 +57,18 @@ public final class VolumeDataSlots extends SimpleContainer {
     /**
      * Replaces the container's pile with what is in the slots, then the overflow.
      *
+     * <p>Every stack that carries an inline snapshot is handed to {@code LimbDataStore.absorb} first: the pile
+     * holds instances, an instance cannot carry the blob, and the next {@link #load} rebuilds the slots from
+     * the container - so without that hand-off the snapshot would stop existing the moment a limb entered
+     * the bag.
+     *
      * @return whether anything actually moved, so callers can skip a snapshot nobody asked for
      */
     public boolean writeBackTo(IVolumeContainer container) {
         if (container == null) return false;
+        for (int i = 0; i < SLOT_COUNT; i++) {
+            LimbDataStore.absorb(getItem(i).getTag());
+        }
         List<LimbInstance> rebuilt = new ArrayList<>();
         for (int i = 0; i < SLOT_COUNT; i++) {
             ItemStack stack = getItem(i);
