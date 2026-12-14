@@ -35,6 +35,7 @@
   "item.corpunk.limb.right_arm": "右臂",
   "item.corpunk.limb.right_leg": "右腿",
   "item.corpunk.limb.torso": "躯干",
+  "item.corpunk.limb.torso_gaunt": "干瘪躯干",
   "item.corpunk.specimen_bag": "标本袋",
   "item.corpunk.specimen_bag.contents": "已拼装 %s 件 · 待处理 %s 件",
   "item.corpunk.specimen_bag.corrupt": "无法读取的体积数据",

@@ -15,6 +15,7 @@ import dev.utf28.corpunk.data.AnatomyJson;
 import dev.utf28.corpunk.data.CorpunkDataRegistry;
 import dev.utf28.corpunk.data.ShapeJson;
 import dev.utf28.corpunk.data.ValidationIssue;
+import dev.utf28.corpunk.shape.LimbTemplates;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -119,6 +120,24 @@ class LimbInstanceFactoryTest {
         assertNull(LimbInstanceFactory.declare(LimbId.parse("corpunk:tail")));
     }
 
+    /**
+     * The two torsos are two limbs, not one limb with two shapes: the preset table is keyed by limb id, so
+     * a second {@code corpunk:torso} pointing at the gaunt geometry would make every unidentified torso
+     * resolve to whichever file was read last.
+     */
+    @Test
+    void eachTorsoKeepsItsOwnPreset() {
+        AnatomySpec.LimbSpec baseline = LimbInstanceFactory.declare(LimbId.parse("corpunk:torso"));
+        AnatomySpec.LimbSpec gaunt = LimbInstanceFactory.declare(LimbId.parse("corpunk:torso_gaunt"));
+
+        assertEquals(BodySocket.TORSO, baseline.socket());
+        assertEquals("corpunk:torso", baseline.shapeRef());
+        assertEquals(BodySocket.TORSO, gaunt.socket());
+        assertEquals("corpunk:torso_gaunt", gaunt.shapeRef(), "the husk (priority 5) is the only spec with it");
+        assertEquals("corpunk:torso_gaunt",
+                LimbTemplates.presetShapeId("corpunk:torso_gaunt", "corpunk:torso_gaunt"));
+    }
+
     @Test
     void aResolvedBodyYieldsEveryPartOnce() {
         AnatomyIndex.Result zombie = AnatomyIndex.resolve("minecraft:zombie", UNDEAD_TAG, HUMANOID);
@@ -133,10 +152,11 @@ class LimbInstanceFactoryTest {
             BodySocket socket = socketOf(zombie, limb);
             assertTrue(sockets.add(socket), "two parts claim socket " + socket);
         }
-        assertEquals(6, limbs.size(), "zombie's own three plus the humanoid's three");
+        assertEquals(6, limbs.size(), "zombie's own four plus the humanoid's two");
 
         LimbInstance torso = limbFor(limbs, "corpunk:torso");
-        assertEquals(14.0, torso.attributes().get("corpunk:mass", 0.0), 1e-9);
+        assertEquals(12.8, torso.attributes().get("corpunk:mass", 0.0), 1e-9);
+        assertEquals("corpunk:torso", torso.shapeId());
         assertEquals(3.4, limbFor(limbs, "corpunk:left_arm").attributes().get("corpunk:mass", 0.0), 1e-9);
     }
 

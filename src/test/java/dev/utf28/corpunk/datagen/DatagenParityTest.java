@@ -83,8 +83,7 @@ class DatagenParityTest {
 
     @Test
     void shippedShapesLoadBackWithTheSameDigest() {
-        for (boolean left : List.of(true, false)) {
-            LimbShape shape = BuiltInShapes.arm(left);
+        for (LimbShape shape : BuiltInShapes.all()) {
             List<ValidationIssue> warnings = new ArrayList<>();
             LimbShape parsed = ShapeJson.parse(json(ShapeDumpWriter.json(shape, null)), MAX_EDGE, warnings,
                     shape.id());
@@ -118,9 +117,12 @@ class DatagenParityTest {
 
         for (String expected : List.of(
                 "data/corpunk/anatomy/corpunk/zombie.json",
+                "data/corpunk/anatomy/corpunk/husk.json",
                 "data/corpunk/anatomy/corpunk/generic_humanoid.json",
                 "data/corpunk/limb_shape/corpunk/arm_left.json",
                 "data/corpunk/limb_shape/corpunk/arm_right.json",
+                "data/corpunk/limb_shape/corpunk/torso.json",
+                "data/corpunk/limb_shape/corpunk/torso_gaunt.json",
                 "assets/corpunk/lang/zh_cn.json",
                 "assets/corpunk/lang/en_us.json")) {
             assertTrue(Files.isRegularFile(dir.resolve(expected)), "provider did not write " + expected);
@@ -138,8 +140,7 @@ class DatagenParityTest {
             assertEquals(CorpunkAnatomyProvider.json(spec), committed, spec.id()
                     + " is out of date in src/generated/resources - run ./gradlew runData");
         }
-        for (boolean left : List.of(true, false)) {
-            LimbShape shape = BuiltInShapes.arm(left);
+        for (LimbShape shape : BuiltInShapes.all()) {
             String committed = readClasspath("data/corpunk/limb_shape/corpunk/"
                     + shape.id().substring(shape.id().indexOf(':') + 1) + ".json");
             assertTrue(committed.contains("\"id\": \"" + shape.id() + "\""),

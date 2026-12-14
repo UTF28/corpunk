@@ -71,7 +71,7 @@ class AnatomyJsonTest {
         assertEquals(5, spec.cavityWidth());
         assertEquals(8, spec.cavityHeight());
         assertEquals(4, spec.cavityDepth());
-        assertEquals(3, spec.parts().size());
+        assertEquals(4, spec.parts().size());
 
         AnatomySpec.LimbSpec arm = spec.bySocket(BodySocket.ARM_L);
         assertNotNull(arm);
@@ -84,6 +84,28 @@ class AnatomyJsonTest {
         assertEquals(3.4, arm.baseAttributes().get("corpunk:mass"));
         assertTrue(arm.tags().contains("corpunk:undead"));
 
+        AnatomySpec.LimbSpec torso = spec.bySocket(BodySocket.TORSO);
+        assertNotNull(torso);
+        assertEquals("corpunk:torso", torso.limb().asString());
+        assertEquals("corpunk:torso", torso.effectiveShapeId());
+        assertEquals(12.8, torso.baseAttributes().get("corpunk:mass"));
+
+        assertTrue(warnings.isEmpty(), "shipped data must load silently: " + warnings);
+    }
+
+    @Test
+    void readsTheShippedHuskAsAnOverrideOfOnePart() throws IOException {
+        List<ValidationIssue> warnings = new ArrayList<>();
+        AnatomySpec spec = AnatomyJson.parse(
+                readResource("data/corpunk/anatomy/corpunk/husk.json"), MAX_EDGE, warnings, "corpunk:husk");
+
+        assertEquals(5, spec.priority(), "a husk has to win over the zombie spec that also names it");
+        assertEquals(List.of("minecraft:husk"), List.copyOf(spec.entityTypes()));
+        assertNull(spec.tag(), "naming the entity is enough; a tag here would widen it to every undead");
+        assertEquals("corpunk:zombie", spec.fallback());
+        assertEquals(0, spec.cavityWidth(), "it stores nothing itself and inherits the zombie's cavity");
+        assertEquals(1, spec.parts().size());
+        assertEquals("corpunk:torso_gaunt", spec.parts().get(0).limb().asString());
         assertTrue(warnings.isEmpty(), "shipped data must load silently: " + warnings);
     }
 
@@ -91,7 +113,11 @@ class AnatomyJsonTest {
     void shippedBaselineReferencesOnlyShippedShapes() throws IOException {
         List<ValidationIssue> warnings = new ArrayList<>();
         for (String path : List.of("data/corpunk/limb_shape/corpunk/arm_left.json",
-                "data/corpunk/limb_shape/corpunk/arm_right.json")) {
+                "data/corpunk/limb_shape/corpunk/arm_right.json",
+                "data/corpunk/limb_shape/corpunk/hand_left.json",
+                "data/corpunk/limb_shape/corpunk/hand_right.json",
+                "data/corpunk/limb_shape/corpunk/torso.json",
+                "data/corpunk/limb_shape/corpunk/torso_gaunt.json")) {
             CorpunkDataRegistry.publishShapes(List.of(ShapeJson.parse(readResource(path), MAX_EDGE,
                     warnings, path)), List.of());
         }

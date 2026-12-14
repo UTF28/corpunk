@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:husk",
+  "priority": 5,
+  "target": {
+    "entity_types": ["minecraft:husk"]
+  },
+  "fallback": "corpunk:zombie",
+  "cavity": {
+    "dims": [0, 0, 0],
+    "connectors": ["torso_core"]
+  },
+  "parts": [
+    {
+      "limb": "corpunk:torso_gaunt",
+      "socket": "torso",
+      "shape": {
+        "ref": "corpunk:torso_gaunt",
+        "derive": ["collision", "render_model"]
+      },
+      "model": {
+        "vanilla": ["root.body"],
+        "geckolib": "body"
+      },
+      "hit_box": {
+        "center": [0.0, 1.0, 0.0],
+        "radius": [0.3, 0.45, 0.2]
+      },
+      "base_attributes": {
+        "corpunk:mass": 9.6,
+        "corpunk:nerve_density": 0.3,
+        "corpunk:vessel_caliber": 0.4,
+        "corpunk:mana_conduit": 0.5
+      },
+      "tags": ["corpunk:core", "corpunk:flesh", "corpunk:limb", "corpunk:undead"],
+      "roll": {
+        "mode": "fixed"
+      }
+    }
+  ]
+  }

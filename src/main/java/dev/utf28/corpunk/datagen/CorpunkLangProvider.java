@@ -213,6 +213,7 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
         Map<String, String[]> out = new LinkedHashMap<>();
         out.put("head", row("头颅", "Head"));
         out.put("torso", row("躯干", "Torso"));
+        out.put("torso_gaunt", row("干瘪躯干", "Gaunt Torso"));
         out.put("left_arm", row("左臂", "Left Arm"));
         out.put("right_arm", row("右臂", "Right Arm"));
         out.put("left_leg", row("左腿", "Left Leg"));

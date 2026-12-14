@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "id": "corpunk:torso_gaunt",
+  "voxels_per_block": 8,
+  "anchor": [1, 5, 1],
+  "layers": [
+    [
+      ".###",
+      "####",
+      "####",
+      "#.##",
+      "#..#",
+      "#.C#"
+    ],
+    [
+      "CC#C",
+      "####",
+      "####",
+      "####",
+      "####",
+      "#C##"
+    ]
+  ],
+  "connectors": [
+    {
+      "id": "aorta",
+      "cell": [2, 0, 0],
+      "normal": [0, -1, 0],
+      "bus": "vessel",
+      "pin": "neutral",
+      "gauge": "corpunk:standard-8",
+      "channels": 4,
+      "tags": ["corpunk:torso_bus"]
+    },
+    {
+      "id": "neck",
+      "cell": [1, 5, 1],
+      "normal": [0, 1, 0],
+      "bus": "nerve",
+      "pin": "neutral",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:torso_bus"]
+    },
+    {
+      "id": "shoulder_l",
+      "cell": [0, 5, 1],
+      "normal": [-1, 0, 0],
+      "bus": "nerve",
+      "pin": "female",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:torso_bus"]
+    },
+    {
+      "id": "shoulder_r",
+      "cell": [3, 5, 1],
+      "normal": [1, 0, 0],
+      "bus": "nerve",
+      "pin": "male",
+      "gauge": "corpunk:standard-8",
+      "channels": 2,
+      "tags": ["corpunk:torso_bus"]
+    },
+    {
+      "id": "spine",
+      "cell": [1, 0, 1],
+      "normal": [0, -1, 0],
+      "bus": "structure",
+      "pin": "neutral",
+      "gauge": "corpunk:standard-8",
+      "channels": 1,
+      "tags": ["corpunk:torso_bus"]
+    }
+  ],
+  "forbidden_orientations": [],
+  "derived_from": {
+      "tool": "datagen"
+  }
+}

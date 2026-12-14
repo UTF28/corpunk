@@ -41,7 +41,8 @@ public final class BuiltInAnatomies {
 
     /** {@code comparePriority} is ascending, so the specific spec is listed first and the general one last. */
     public static List<AnatomySpec> all() {
-        List<AnatomySpec> out = new ArrayList<>(2);
+        List<AnatomySpec> out = new ArrayList<>(3);
+        out.add(husk());
         out.add(zombie());
         out.add(genericHumanoid());
         return out;
@@ -109,9 +110,43 @@ public final class BuiltInAnatomies {
                 .roll(new AnatomySpec.RollSpec("fixed", "corpunk:undead_skull",
                         Map.of(MANA, List.of(0.4, 0.9))))
                 .build());
+        // The first limb a player harvests and installs, so it is the one with a baked shape: a torso
+        // drawn from the collision ellipsoid would not show which way round it was installed.
+        parts.add(Part.of("torso", BodySocket.TORSO)
+                .vanilla("root.body")
+                .gecko("body")
+                .shape("corpunk:torso")
+                .hit(0.0, 1.0, 0.0, 0.3, 0.45, 0.2)
+                .stats(12.8, 0.45, 0.62, 0.35)
+                .tags("corpunk:core")
+                .undead()
+                .build());
         return new AnatomySpec(AnatomySpec.CURRENT_SCHEMA, "corpunk:zombie", 10,
                 new TreeSet<>(List.of("minecraft:zombie", "minecraft:husk", "minecraft:zombie_villager")),
                 "#corpunk:undead_humanoid", "corpunk:generic_humanoid", List.of(5, 8, 4),
+                List.of("torso_core"), parts);
+    }
+
+    /**
+     * A husk is a zombie that dried out, so it declares one part and inherits the rest: the cavity, the
+     * arms, the head and the legs all come from {@code corpunk:zombie}. Its torso is a limb of its own
+     * rather than the zombie's with different numbers, because a second {@code shape.ref} for
+     * {@code corpunk:torso} would leave the preset table - which is keyed by limb id - unable to say which
+     * geometry an unidentified torso starts from.
+     */
+    public static AnatomySpec husk() {
+        List<AnatomySpec.LimbSpec> parts = new ArrayList<>();
+        parts.add(Part.of("torso_gaunt", BodySocket.TORSO)
+                .vanilla("root.body")
+                .gecko("body")
+                .shape("corpunk:torso_gaunt")
+                .hit(0.0, 1.0, 0.0, 0.3, 0.45, 0.2)
+                .stats(9.6, 0.3, 0.4, 0.5)
+                .tags("corpunk:core")
+                .undead()
+                .build());
+        return new AnatomySpec(AnatomySpec.CURRENT_SCHEMA, "corpunk:husk", 5,
+                new TreeSet<>(List.of("minecraft:husk")), null, "corpunk:zombie", List.of(0, 0, 0),
                 List.of("torso_core"), parts);
     }
 
