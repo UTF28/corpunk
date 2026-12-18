@@ -19,7 +19,7 @@ public final class CP {
      * saved document plus the host uuid, so a bump must move both or a client would decode a new body with
      * old rules.
      */
-    public static final int BODY_FORMAT_VERSION = 1;
+    public static final int BODY_FORMAT_VERSION = 2;
 
     /**
      * NBT format version for the corpse ledger ({@code data/corpunk_corpses.dat}). Kept separate from

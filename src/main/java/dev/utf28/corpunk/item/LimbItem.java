@@ -1,5 +1,6 @@
 package dev.utf28.corpunk.item;
 
+import dev.utf28.corpunk.core.corpse.DecayCurves;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
 import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.registry.ModItems;
@@ -68,7 +69,17 @@ public final class LimbItem extends Item {
     @Override
     public Rarity getRarity(ItemStack stack) {
         LimbInstance limb = ofStack(stack);
-        return RANKS[limb == null ? 0 : LimbDisplay.rarityRank(limb)];
+        return RANKS[limb == null ? 0 : LimbDisplay.rarityRank(asOfNow(limb))];
+    }
+
+    /**
+     * The limb as it reads right now. A hover is a read, not an edit: the stored vitality is a reading
+     * from whenever the server last settled the limb, and the client prices the span since then with the
+     * same pure function instead of asking for a packet every frame. The clock is the player's, so a
+     * skewed one shows a skewed number until a server time reference rides along with a later sync.
+     */
+    private static LimbInstance asOfNow(LimbInstance limb) {
+        return limb.settle(System.currentTimeMillis(), DecayCurves.resolve(DecayCurves.DEFAULT), false);
     }
 
     @Override
@@ -81,7 +92,7 @@ public final class LimbItem extends Item {
             return;
         }
         // Every line is a key plus pre-formatted values; the wording, and its language, is the pack's.
-        for (LimbDisplay.Line line : LimbDisplay.tooltip(limb)) {
+        for (LimbDisplay.Line line : LimbDisplay.tooltip(asOfNow(limb))) {
             tooltip.add(Component.translatable(line.key(), line.args().toArray()));
         }
     }

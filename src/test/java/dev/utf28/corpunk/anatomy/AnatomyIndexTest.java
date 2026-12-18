@@ -109,9 +109,9 @@ class AnatomyIndexTest {
 
     @Test
     void theShippedDataLoadsCleanly() {
-        assertEquals(2, CorpunkDataRegistry.anatomyCount(), String.join(" ", CorpunkDataRegistry.anatomies().keySet()));
-        assertEquals(4, CorpunkDataRegistry.shapeCount(),
-                () -> "the shipped shapes are two arms plus two hands: "
+        assertEquals(3, CorpunkDataRegistry.anatomyCount(), String.join(" ", CorpunkDataRegistry.anatomies().keySet()));
+        assertEquals(6, CorpunkDataRegistry.shapeCount(),
+                () -> "the shipped shapes are two arms, two hands and two torsos: "
                         + String.join(" ", CorpunkDataRegistry.shapes().keySet()));
         assertTrue(CorpunkDataRegistry.issues().isEmpty(),
                 "a pack author should not have to guess which warnings are theirs: "
@@ -127,15 +127,37 @@ class AnatomyIndexTest {
         assertEquals(ProvenanceKind.EXPLICIT, result.provenance().kind(),
                 "the zombie is both named and tagged, and naming is the higher rung");
         assertEquals("corpunk:zombie", result.spec().id());
-        assertEquals(1, result.provenance().hops(), "its own three parts plus one inherited tier");
-        assertEquals(6, result.partCount(), "arms and head from itself, torso and legs from the humanoid");
+        assertEquals(1, result.provenance().hops(), "its own four parts plus one inherited tier");
+        assertEquals(6, result.partCount(), "arms, head and torso from itself, legs from the humanoid");
         assertFalse(result.procedural());
         assertEquals(3.4, mass(result, "arm_l"), 0.001, "the zombie's own rotting arm, not the authored 3.1");
-        assertEquals(14.0, mass(result, "torso"), 0.001, "the only torso any humanoid has is the fallback's");
+        assertEquals(12.8, mass(result, "torso"), 0.001, "a zombie carries its own torso, not the fallback's");
         assertEquals(List.of(5, 8, 4), result.spec().cavity(),
                 "a spec that declares a cavity keeps it instead of inheriting the smaller one");
         assertEquals(ProvenanceKind.EXPLICIT, result.provenance().partOrigin().get(BodySocket.ARM_L));
-        assertEquals(ProvenanceKind.INHERITED, result.provenance().partOrigin().get(BodySocket.TORSO));
+        assertEquals(ProvenanceKind.EXPLICIT, result.provenance().partOrigin().get(BodySocket.TORSO));
+    }
+
+    /**
+     * Inheritance is what makes one part overrideable without restating a body. A husk declares a torso and
+     * nothing else, and still yields six limbs - the five it never mentioned come from the chain, and the
+     * dump says which is which.
+     */
+    @Test
+    void aMoreSpecificSpecOverridesOnePartAndInheritsTheRest() {
+        AnatomyIndex.Result result = AnatomyIndex.resolve("minecraft:husk", tagsOf("minecraft:husk"),
+                HUMANOID);
+
+        assertEquals("corpunk:husk", result.spec().id(), "priority 5 beats the zombie spec that also names husks");
+        assertEquals(2, result.provenance().hops(), "the zombie tier and then the generic humanoid");
+        assertEquals(6, result.partCount());
+        assertEquals("corpunk:torso_gaunt", part(result, "torso").effectiveShapeId());
+        assertEquals(9.6, mass(result, "torso"), 0.001);
+        assertEquals(3.4, mass(result, "arm_l"), 0.001, "the arm is the zombie's, not a husk's");
+        assertEquals(List.of(5, 8, 4), result.spec().cavity(),
+                "a spec that stores nothing inherits the first cavity its chain declares");
+        assertEquals(ProvenanceKind.EXPLICIT, result.provenance().partOrigin().get(BodySocket.TORSO));
+        assertEquals(ProvenanceKind.INHERITED, result.provenance().partOrigin().get(BodySocket.ARM_L));
     }
 
     @Test
@@ -204,13 +226,13 @@ class AnatomyIndexTest {
         assertTrue(dump.startsWith("anatomy for minecraft:zombie  (table digest "), dump);
         assertTrue(dump.contains("source     = EXPLICIT via minecraft:zombie"), dump);
         assertTrue(dump.contains("spec       = corpunk:zombie  (inherits 1 fallback tier(s))"), dump);
-        assertTrue(dump.contains("parts from = leg_l=INHERITED, leg_r=INHERITED, torso=INHERITED"), dump);
+        assertTrue(dump.contains("parts from = leg_l=INHERITED, leg_r=INHERITED"), dump);
         assertTrue(dump.contains("  anatomy corpunk:zombie"), "the merged spec is indented under the header");
         assertTrue(dump.contains("corpunk:arm_left"), dump);
         assertTrue(dump.contains("digest=" + CorpunkDataRegistry.shape("corpunk:arm_left").digest()),
                 "the shape digest is the only number proving a bake and this file agree");
-        assertTrue(dump.contains("torso <- corpunk:torso  shape=(derived [collision])"), dump);
-        assertTrue(dump.contains("mass=14.0"), dump);
+        assertTrue(dump.contains("torso <- corpunk:torso  shape=corpunk:torso 4x6x2 n=48 pins=5"), dump);
+        assertTrue(dump.contains("mass=12.8"), dump);
     }
 
     @Test

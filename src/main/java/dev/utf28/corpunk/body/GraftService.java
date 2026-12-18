@@ -1,9 +1,13 @@
 package dev.utf28.corpunk.body;
 
 import dev.utf28.corpunk.CP;
+import dev.utf28.corpunk.core.corpse.DecayCurves;
+import dev.utf28.corpunk.core.decay.DecayModel;
+import dev.utf28.corpunk.core.limb.LimbInstance;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeMap;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -51,12 +55,40 @@ public final class GraftService {
         AttributeMap map = host.getAttributes();
         if (map == null) return List.of();
         List<HostAttributeSink.Applied> applied = HostAttributeSink.apply(map, host.getUUID(),
-                ModAttributesBridge.INSTANCE, body.graftLimbs(), HostAttributeSink.REGISTRY);
+                ModAttributesBridge.INSTANCE, settled(body.graftLimbs()), HostAttributeSink.REGISTRY);
         if (!applied.isEmpty()) {
             CP.log().debug("corpunk graft: host {} rev {} wrote {} aggregate modifier(s)",
                     host.getUUID(), body.revision(), applied.size());
         }
         return applied;
+    }
+
+    /**
+     * Every mounted limb as it is <em>now</em>, which is not what the save holds: a limb ages in real time
+     * whether or not anything ticks, so the stored vitality is a reading from whenever it was last
+     * settled. The settled copies are what the attributes are computed from; the body is left alone, since
+     * re-deriving from the stored baseline on the next recompute gives the same answer and writing back
+     * would turn a read into an edit.
+     */
+    private static List<LimbInstance> settled(List<LimbInstance> limbs) {
+        DecayModel.Params params = DecayCurves.resolve(DecayCurves.DEFAULT);
+        long now = System.currentTimeMillis();
+        List<LimbInstance> out = new ArrayList<>(limbs.size());
+        for (LimbInstance limb : limbs) out.add(limb.settle(now, params, true));
+        return out;
+    }
+
+    /**
+     * One limb as it prices right now, for the server-side callers that must print or measure the same
+     * number the attributes were computed from - {@code /corpunk graft hand}, {@code /corpunk stats},
+     * {@code /corpunk identify}. A read, never a write.
+     *
+     * <p>Limbs carry no curve key of their own yet, so the shipped flesh curve prices all of them, here and
+     * in the list form above; when anatomy data grows a per-limb curve, those are the two lines that change.
+     */
+    public static LimbInstance settled(LimbInstance limb, boolean grafted) {
+        if (limb == null) return null;
+        return limb.settle(System.currentTimeMillis(), DecayCurves.resolve(DecayCurves.DEFAULT), grafted);
     }
 
     /**

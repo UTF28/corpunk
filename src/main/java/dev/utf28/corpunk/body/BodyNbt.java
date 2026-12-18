@@ -45,6 +45,8 @@ public final class BodyNbt {
     public static final String F_SOCKETS = "S";
     public static final String F_LIMBS = "L";
     public static final String F_MOD_IDS = "ModIds";
+    /** Declared sockets whose own part is gone. Absent in version 1, where every empty socket was native. */
+    public static final String F_MISSING = "M";
 
     /** Per-entry socket, alongside the limb fields {@link LimbNbt} owns. */
     public static final String F_SOCKET = "K";
@@ -64,6 +66,7 @@ public final class BodyNbt {
             .field(F_SOCKETS, NbtJsonBridge.Kind.LIST)
             .field(F_LIMBS, NbtJsonBridge.Kind.LIST)
             .field(F_MOD_IDS, NbtJsonBridge.Kind.LIST)
+            .field(F_MISSING, NbtJsonBridge.Kind.LIST)
             .elements(LimbNbt.SCHEMA.field(F_SOCKET, NbtJsonBridge.Kind.STRING));
 
     /** Thrown with the JSON pointer of the offending node already in the message. */
@@ -113,6 +116,7 @@ public final class BodyNbt {
         into.put(F_SOCKETS, socketList(occupancy.declared()));
         into.put(F_LIMBS, limbList(occupancy));
         into.put(F_MOD_IDS, stringList(auditIds));
+        into.put(F_MISSING, socketList(occupancy.missing()));
         return into;
     }
 
@@ -208,6 +212,7 @@ public final class BodyNbt {
         SocketOccupancy.Builder builder = SocketOccupancy.builder(sockets);
         readAudit(tag, pointer, anatomyId, issues, builder);
         readLimbs(tag, pointer, builder);
+        readMissing(tag, pointer, builder);
 
         SocketOccupancy occupancy = builder.build();
         int revision = NbtJsonBridge.reqInt(tag, F_REVISION, pointer);
@@ -280,6 +285,20 @@ public final class BodyNbt {
                 // body as a whole only freezes on the structural failures above, which is the volume rule.
                 builder.offer(null, null);
             }
+        }
+    }
+
+    /**
+     * The sockets whose own part is gone. A document without this field is a version 1 document, where an
+     * empty declared socket could only mean the host still had its own part there - so an absent {@code M}
+     * reads as "nothing is missing" rather than as a defect.
+     */
+    private static void readMissing(CompoundTag tag, String pointer, SocketOccupancy.Builder builder) {
+        if (!tag.contains(F_MISSING)) return;
+        ListTag raw = NbtJsonBridge.reqList(tag, F_MISSING, pointer);
+        for (int i = 0; i < raw.size(); i++) {
+            String text = text(raw.get(i));
+            if (text != null) builder.markMissing(text);
         }
     }
 

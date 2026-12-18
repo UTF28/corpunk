@@ -50,6 +50,13 @@ public final class LimbNbt {
     public static final String KEY_SHAPE = "S";
     public static final String KEY_VITALITY = "Vit";
     public static final String KEY_CREATED = "Cre";
+    /**
+     * Wall-clock milliseconds {@code Vit} was last settled at. Written only once something has settled
+     * the limb, so a limb no server has ever priced keeps producing the document earlier builds wrote -
+     * the key's absence <em>is</em> the legacy marker, and reading it as "settled at the epoch" would rot
+     * every old limb the instant it loaded.
+     */
+    public static final String KEY_SETTLED = "Set";
     public static final String KEY_ATTRIBUTES = "Attr";
     public static final String KEY_TAGS = "Tags";
     public static final String KEY_ORIGIN = "Org";
@@ -104,6 +111,7 @@ public final class LimbNbt {
             .field(KEY_SHAPE, NbtJsonBridge.Kind.STRING)
             .field(KEY_VITALITY, NbtJsonBridge.Kind.FLOAT)
             .field(KEY_CREATED, NbtJsonBridge.Kind.LONG)
+            .field(KEY_SETTLED, NbtJsonBridge.Kind.LONG)
             .field(KEY_ATTRIBUTES, NbtJsonBridge.Kind.COMPOUND)
             .field(KEY_TAGS, NbtJsonBridge.Kind.LIST)
             .field(KEY_ORIGIN, NbtJsonBridge.Kind.COMPOUND)
@@ -169,6 +177,7 @@ public final class LimbNbt {
         into.putString(KEY_SHAPE, limb.shapeId());
         into.putFloat(KEY_VITALITY, (float) limb.vitality());
         into.putLong(KEY_CREATED, limb.createdGameTime());
+        if (limb.settledAtMillis() > 0L) into.putLong(KEY_SETTLED, limb.settledAtMillis());
 
         CompoundTag attrs = new CompoundTag();
         // Sorted: attribute contribution order must not depend on map iteration order.
@@ -282,6 +291,7 @@ public final class LimbNbt {
                 ? NbtJsonBridge.reqFloat(tag, KEY_VITALITY, pointer)
                 : 1.0;
         long created = tag.contains(KEY_CREATED) ? NbtJsonBridge.reqLong(tag, KEY_CREATED, pointer) : 0L;
+        long settled = tag.contains(KEY_SETTLED) ? NbtJsonBridge.reqLong(tag, KEY_SETTLED, pointer) : 0L;
 
         Map<String, Double> attributes = readAttributes(
                 NbtJsonBridge.reqCompound(tag, KEY_ATTRIBUTES, pointer), NbtJsonBridge.at(pointer, KEY_ATTRIBUTES));
@@ -306,7 +316,7 @@ public final class LimbNbt {
                 : LimbGeneration.UNIDENTIFIED;
 
         return new LimbInstance(id, limbId, shapeId, LimbAttributes.of(attributes), vitality, origin, created,
-                tags, generation);
+                tags, generation, settled);
     }
 
     private static Origin readOrigin(CompoundTag org, String pointer) {

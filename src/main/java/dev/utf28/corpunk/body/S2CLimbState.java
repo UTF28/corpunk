@@ -30,7 +30,7 @@ import java.util.UUID;
  * encoding, so the byte stability the tests pin here is the packet's stability too.
  */
 public record S2CLimbState(byte format, UUID hostId, int revision, String anatomyId, List<String> sockets,
-                           List<String> auditIds, List<Entry> entries) {
+                           List<String> auditIds, List<Entry> entries, List<String> missing) {
 
     public static final byte FORMAT = (byte) CP.BODY_FORMAT_VERSION;
 
@@ -46,6 +46,7 @@ public record S2CLimbState(byte format, UUID hostId, int revision, String anatom
             .field(BodyNbt.F_SOCKETS, NbtJsonBridge.Kind.LIST)
             .field(BodyNbt.F_LIMBS, NbtJsonBridge.Kind.LIST)
             .field(BodyNbt.F_MOD_IDS, NbtJsonBridge.Kind.LIST)
+            .field(BodyNbt.F_MISSING, NbtJsonBridge.Kind.LIST)
             .elements(LimbNbt.SCHEMA.field(BodyNbt.F_SOCKET, NbtJsonBridge.Kind.STRING));
 
     /**
@@ -59,13 +60,14 @@ public record S2CLimbState(byte format, UUID hostId, int revision, String anatom
         sockets = sockets == null ? List.of() : List.copyOf(sockets);
         auditIds = auditIds == null ? List.of() : List.copyOf(auditIds);
         entries = entries == null ? List.of() : List.copyOf(entries);
+        missing = missing == null ? List.of() : List.copyOf(missing);
     }
 
     public static S2CLimbState of(LimbBody body) {
         if (body == null) throw new IllegalArgumentException("no body to sync");
         SocketOccupancy occupancy = body.occupancy();
         return new S2CLimbState(FORMAT, body.hostId(), body.revision(), body.anatomyId(),
-                socketIds(occupancy), body.auditIds(), entriesOf(occupancy));
+                socketIds(occupancy), body.auditIds(), entriesOf(occupancy), missingIds(occupancy));
     }
 
     /**
@@ -76,6 +78,13 @@ public record S2CLimbState(byte format, UUID hostId, int revision, String anatom
     private static List<String> socketIds(SocketOccupancy occupancy) {
         List<String> out = new ArrayList<>();
         for (BodySocket socket : occupancy.declared()) out.add(socket.id());
+        return out;
+    }
+
+    /** Sockets whose own part is gone, so a client does not paint the host's original limb there. */
+    private static List<String> missingIds(SocketOccupancy occupancy) {
+        List<String> out = new ArrayList<>();
+        for (BodySocket socket : occupancy.missing()) out.add(socket.id());
         return out;
     }
 
@@ -116,7 +125,7 @@ public record S2CLimbState(byte format, UUID hostId, int revision, String anatom
         return new S2CLimbState((byte) parsed.version(),
                 isUuid(rawHost) ? UUID.fromString(rawHost.trim()) : null,
                 parsed.revision(), parsed.anatomyId(), socketIds(occupancy), occupancy.taggedIds(),
-                entriesOf(occupancy));
+                entriesOf(occupancy), missingIds(occupancy));
     }
 
     /** A receiver on a layout it does not know must ignore the message rather than misread every field. */
@@ -137,6 +146,7 @@ public record S2CLimbState(byte format, UUID hostId, int revision, String anatom
         SocketOccupancy.Builder builder = SocketOccupancy.builder(declaredSockets())
                 .withTaggedIds(auditIds);
         for (Entry entry : entries) builder.offer(entry.socket(), entry.limb());
+        for (String socket : missing) builder.markMissing(socket);
         return builder.build();
     }
 

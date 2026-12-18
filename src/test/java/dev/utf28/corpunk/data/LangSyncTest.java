@@ -5,6 +5,7 @@ import com.google.gson.JsonParser;
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.anatomy.FallbackFactory;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
+import dev.utf28.corpunk.core.limb.LimbGeneration;
 import dev.utf28.corpunk.core.limb.LimbId;
 import org.junit.jupiter.api.Test;
 
@@ -156,6 +157,9 @@ class LangSyncTest {
         }
         for (String stage : List.of("fresh", "wilting", "spoiled", "desiccated")) {
             require(missing, zh, en, LimbDisplay.STAGE_PREFIX + stage);
+        }
+        for (LimbGeneration.State state : LimbGeneration.State.values()) {
+            require(missing, zh, en, LimbDisplay.identificationKey(state));
         }
         require(missing, zh, en, LimbDisplay.NAME_PREFIX + "empty");
         require(missing, zh, en, LimbDisplay.NAME_PREFIX + "corrupt");

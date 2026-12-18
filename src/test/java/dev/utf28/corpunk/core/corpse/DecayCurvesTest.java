@@ -43,7 +43,7 @@ class DecayCurvesTest {
     @Test
     void theNamedCurvesBehaveAsTheirNamesClaim() {
         DecayModel.Params zombie = DecayCurves.resolve(DecayCurves.ZOMBIE);
-        assertEquals(20 * 60 * 40, zombie.halfLifeTicks(), 0.0, "four in-game days to half");
+        assertEquals(40.0 * 60.0 * 1000.0, zombie.halfLifeMillis(), 0.0, "forty real minutes to half");
         assertTrue(zombie.floorVitality() > 0.0, "fully rotted meat must stay lootable");
         DecayModel.Params preserved = DecayCurves.resolve(DecayCurves.IMMORTAL);
         assertEquals(1.0, DecayModel.vitalityAt(1.0, 10_000_000L, preserved), 1.0e-12);
@@ -55,7 +55,8 @@ class DecayCurvesTest {
         CorpseEntry entry = new CorpseEntry(corpse, 1_000L, List.of("corpunk:arm_left"), DecayCurves.ZOMBIE);
         DecayLedger ledger = new DecayLedger();
         ledger.put(entry);
-        long later = 1_000L + (long) DecayCurves.resolve(DecayCurves.ZOMBIE).halfLifeTicks();
+        long later = 1_000L + (long) (DecayCurves.resolve(DecayCurves.ZOMBIE).halfLifeMillis()
+                / CorpseEntry.MILLIS_PER_TICK);
         assertEquals(0.5, ledger.get(corpse).vitalityAt(later, DecayCurves.resolve(entry.paramsKey())), 1.0e-9);
     }
 }

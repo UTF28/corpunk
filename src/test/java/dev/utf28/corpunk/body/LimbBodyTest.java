@@ -131,12 +131,18 @@ class LimbBodyTest {
         LimbInstance first = limb("arm_first", 3.4, 1.0);
         LimbInstance second = limb("arm_second", 2.1, 1.0);
 
-        assertTrue(fresh.install(first, BodySocket.ARM_L));
+        MountResult firstAnswer = fresh.install(first, BodySocket.ARM_L);
+        assertTrue(firstAnswer.mounted());
+        assertFalse(firstAnswer.replaced(), "an empty socket pushes nothing off");
+        assertNull(firstAnswer.displaced());
         assertEquals(1, fresh.revision());
-        assertTrue(fresh.install(second, BodySocket.ARM_L), "a replacement is an accepted edit");
+        MountResult secondAnswer = fresh.install(second, BodySocket.ARM_L);
+        assertTrue(secondAnswer.mounted(), "a replacement is an accepted edit");
         assertEquals(2, fresh.revision());
         assertEquals(2, edits[0]);
-        assertEquals(List.of(second), fresh.limbs(), "one socket, one limb - the displaced one is gone");
+        assertEquals(List.of(second), fresh.limbs(), "one socket, one limb");
+        assertSame(first, secondAnswer.displaced(), "the displaced limb comes back to the caller");
+        assertTrue(secondAnswer.replaced());
         assertEquals(BodySocket.ARM_L, fresh.socketOf(second));
         assertNull(fresh.socketOf(first));
         assertTrue(fresh.isDirty());
@@ -147,9 +153,9 @@ class LimbBodyTest {
         LimbBody fresh = body(BodySocket.ARM_L);
         LimbInstance wing = limb("wing", 4.0, 1.0);
 
-        assertFalse(fresh.install(wing, BodySocket.of("wing_l")), "undeclared socket");
-        assertFalse(fresh.install(null, BodySocket.ARM_L));
-        assertFalse(fresh.install(wing, null));
+        assertFalse(fresh.install(wing, BodySocket.of("wing_l")).mounted(), "undeclared socket");
+        assertFalse(fresh.install(null, BodySocket.ARM_L).mounted());
+        assertFalse(fresh.install(wing, null).mounted());
         assertFalse(fresh.isMountable(BodySocket.of("wing_l")));
         assertTrue(fresh.isMountable(BodySocket.ARM_L));
 
@@ -188,7 +194,7 @@ class LimbBodyTest {
 
         assertTrue(fresh.isReadOnly());
         assertNull(fresh.rejectReason(), "a freeze need not carry a code, e.g. a debug command's own");
-        assertFalse(fresh.install(limb("other", 1.0, 1.0), BodySocket.ARM_L));
+        assertFalse(fresh.install(limb("other", 1.0, 1.0), BodySocket.ARM_L).mounted());
         assertFalse(fresh.detach(BodySocket.ARM_L));
         assertEquals(0, fresh.detachAll());
         assertEquals(rev, fresh.revision());
@@ -364,5 +370,70 @@ class LimbBodyTest {
         assertEquals("/" + BodyNbt.F_LIMBS + "/0", String.valueOf(loaded.issues().get(0).pointer()));
         assertFalse(loaded.issues().get(0).blocks());
         assertFalse(loaded.isDirty(), "nothing about a load is an edit");
+    }
+
+    @Test
+    void aFreshBodyHoldsItsOwnPartOnEverySocket() {
+        LimbBody fresh = body(BodySocket.ARM_L, BodySocket.ARM_R);
+
+        assertTrue(fresh.isNative(BodySocket.ARM_L));
+        assertTrue(fresh.isNative(BodySocket.ARM_R));
+        assertFalse(fresh.isMissing(BodySocket.ARM_L));
+        assertFalse(fresh.isNative(BodySocket.of("wing_l")));
+    }
+
+    /** Taking the host's own part off is an edit, happens once, and leaves the socket empty for good. */
+    @Test
+    void removingTheOwnPartLeavesASocketMissingForGood() {
+        LimbBody fresh = body(BodySocket.ARM_L);
+        int[] edits = {0};
+        fresh.onChanged(() -> edits[0]++);
+
+        assertTrue(fresh.removeNative(BodySocket.ARM_L));
+        assertEquals(1, fresh.revision());
+        assertEquals(1, edits[0]);
+        assertTrue(fresh.isMissing(BodySocket.ARM_L));
+        assertFalse(fresh.isNative(BodySocket.ARM_L));
+        assertFalse(fresh.removeNative(BodySocket.ARM_L), "the part was already gone");
+        assertEquals(1, fresh.revision(), "a refused edit neither moves the revision nor dirties the body");
+        assertFalse(fresh.removeNative(BodySocket.of("wing_l")));
+        assertTrue(fresh.isDirty());
+    }
+
+    @Test
+    void aMountedLimbMakesTheSocketOccupiedAndDetachingItLeavesItMissing() {
+        LimbBody fresh = body(BodySocket.ARM_L);
+        LimbInstance arm = limb("arm_left", 3.4, 1.0);
+
+        assertTrue(fresh.install(arm, BodySocket.ARM_L).mounted());
+        assertFalse(fresh.isNative(BodySocket.ARM_L), "something else is there now");
+        assertFalse(fresh.isMissing(BodySocket.ARM_L));
+        assertFalse(fresh.removeNative(BodySocket.ARM_L), "there is no own part left to take");
+
+        assertTrue(fresh.detach(BodySocket.ARM_L));
+        assertTrue(fresh.isMissing(BodySocket.ARM_L),
+                "whatever the host was born with did not come back with the limb");
+    }
+
+    @Test
+    void aReadOnlyBodyRefusesToGiveUpItsOwnPart() {
+        LimbBody fresh = body(BodySocket.ARM_L);
+        fresh.markReadOnly(null);
+
+        assertFalse(fresh.removeNative(BodySocket.ARM_L));
+        assertTrue(fresh.isNative(BodySocket.ARM_L));
+    }
+
+    @Test
+    void copyFromCarriesWhichSocketsLostTheirOwnPart() {
+        LimbBody source = body(BodySocket.HEAD, BodySocket.ARM_L);
+        source.removeNative(BodySocket.ARM_L);
+
+        LimbBody revived = body(BodySocket.HEAD, BodySocket.ARM_L, BodySocket.ARM_R);
+        revived.copyFrom(source);
+
+        assertTrue(revived.isMissing(BodySocket.ARM_L));
+        assertTrue(revived.isNative(BodySocket.HEAD));
+        assertTrue(revived.isNative(BodySocket.ARM_R), "a socket the old body never declared stays as it was");
     }
 }

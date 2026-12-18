@@ -15,9 +15,12 @@ import java.util.UUID;
  * {@link #vitalityAt}, computed from the elapsed span, so a corpse that sat in an unloaded chunk for three
  * days is as rotten as one that ticked for three days - {@link DecayModel} is additive over the span.
  *
- * <p>The time is a <b>game time</b> stamp (ticks), not a wall-clock reading. Two servers with the same
- * world seed and the same tick count agree about a corpse; a laptop whose clock drifted does not, and a
- * corpse that ages while the server is off would rot differently for every player who restarts late.
+ * <p>The stamp is a <b>game time</b> reading (ticks), not a wall-clock one, and that stays true here: two
+ * servers with the same world seed and the same tick count agree about a corpse, a laptop whose clock
+ * drifted does not, and a corpse that aged while the server was off would rot differently for every player
+ * who restarts late. Limbs moved to real time (they age in a chest while nothing ticks); a corpse is a
+ * thing in a world, so it keeps the clock ADR-0003 gave it. The curve itself is priced in real
+ * milliseconds, and {@link #MILLIS_PER_TICK} is the one conversion between the two.
  *
  * @param corpseId        the corpse entity's uuid; the key the ledger and the entity share
  * @param harvestGameTime world game time at the moment of death, in ticks
@@ -32,6 +35,13 @@ public record CorpseEntry(UUID corpseId, long harvestGameTime, List<String> limb
      * {@code LimbInstance}, not a corpse entry, and carries its own vitality.
      */
     public static final double HARVEST_VITALITY = 1.0;
+
+    /**
+     * What a tick is worth on the real-time clock the curves are priced in. Twenty ticks a second is a
+     * vanilla constant, not a balance number, so this is the one place the ledger's game time meets
+     * {@link DecayModel}'s milliseconds.
+     */
+    public static final long MILLIS_PER_TICK = 50L;
 
     public CorpseEntry {
         if (corpseId == null) throw new IllegalArgumentException("a ledger row needs a corpse uuid");
@@ -54,7 +64,7 @@ public record CorpseEntry(UUID corpseId, long harvestGameTime, List<String> limb
      */
     public double vitalityAt(long nowGameTime, DecayModel.Params params) {
         if (params == null) return Double.NaN;
-        return DecayModel.vitalityAt(HARVEST_VITALITY, elapsedTicks(nowGameTime), params);
+        return DecayModel.vitalityAt(HARVEST_VITALITY, elapsedTicks(nowGameTime) * MILLIS_PER_TICK, params);
     }
 
     /** {@code null} when the params could not be resolved, so a caller cannot print a confident stage. */

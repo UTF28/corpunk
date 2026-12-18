@@ -199,4 +199,48 @@ class SocketOccupancyTest {
         assertEquals(List.of(BodySocket.HEAD, BodySocket.TORSO, BodySocket.ARM_L, BodySocket.ARM_R),
                 List.copyOf(occupancy.declared()), "a refusal never changes what the body declares");
     }
+
+    /** An empty declared socket is native until something says otherwise - that default is what a version 1 save means. */
+    @Test
+    void everyEmptyDeclaredSocketIsNativeUntilItIsMarkedMissing() {
+        SocketOccupancy untouched = built(SocketOccupancy.builder(HUMAN));
+
+        assertEquals(Set.copyOf(HUMAN), untouched.nativeSockets());
+        assertTrue(untouched.missing().isEmpty());
+        assertTrue(untouched.isNative(BodySocket.TORSO));
+        assertFalse(untouched.isMissing(BodySocket.TORSO));
+        assertFalse(untouched.isNative(BodySocket.of("wing_l")), "an undeclared socket has no part to hold");
+    }
+
+    @Test
+    void aMarkedSocketIsMissingAndStaysInDeclarationOrder() {
+        SocketOccupancy occupancy = built(SocketOccupancy.builder(HUMAN)
+                .markMissing("arm_r").markMissing("head"));
+
+        assertEquals(List.of(BodySocket.HEAD, BodySocket.ARM_R), List.copyOf(occupancy.missing()));
+        assertEquals(Set.of(BodySocket.TORSO, BodySocket.ARM_L), occupancy.nativeSockets());
+        assertTrue(occupancy.isMissing(BodySocket.HEAD));
+        assertFalse(occupancy.isNative(BodySocket.HEAD));
+    }
+
+    /** A mounted limb is a fact about the limb; "the host's own part is gone" must never outrank it. */
+    @Test
+    void mountingOnASocketMarkedMissingMakesItOccupied() {
+        LimbInstance torso = limb("torso");
+        SocketOccupancy.Builder builder = SocketOccupancy.builder(HUMAN).markMissing("torso");
+        assertTrue(builder.offer("torso", torso));
+
+        SocketOccupancy occupancy = built(builder);
+        assertSame(torso, occupancy.at(BodySocket.TORSO));
+        assertTrue(occupancy.missing().isEmpty(), "an occupied socket is occupied, not missing");
+        assertFalse(occupancy.isNative(BodySocket.TORSO));
+    }
+
+    @Test
+    void anUndeclaredOrBlankSocketCannotBeMissing() {
+        SocketOccupancy occupancy = built(SocketOccupancy.builder(HUMAN)
+                .markMissing("wing_l").markMissing(" ").markMissing(null));
+
+        assertTrue(occupancy.missing().isEmpty(), "nothing this body declares was taken off");
+    }
 }

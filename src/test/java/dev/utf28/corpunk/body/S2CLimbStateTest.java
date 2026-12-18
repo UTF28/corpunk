@@ -118,6 +118,21 @@ class S2CLimbStateTest {
         assertEquals(0, received.entries().size());
     }
 
+    /** A client has to tell an untouched socket from an operated one, or it paints a limb that is gone. */
+    @Test
+    void aSocketThatLostItsOwnPartCrossesTheWire() {
+        LimbBody body = body(BodySocket.HEAD, BodySocket.ARM_L);
+        body.removeNative(BodySocket.ARM_L);
+        S2CLimbState sent = S2CLimbState.of(body);
+
+        S2CLimbState received = S2CLimbState.fromNbt(sent.toNbt());
+
+        assertNotNull(received);
+        assertEquals(List.of("arm_l"), received.missing());
+        assertTrue(received.occupancy().isMissing(BodySocket.ARM_L));
+        assertTrue(received.occupancy().isNative(BodySocket.HEAD));
+    }
+
     /**
      * A limb the host is credited for but cannot mount still has to cross the wire: the client's numbers are
      * derived from exactly this list, so dropping the ghost makes the preview disagree with the host.
@@ -156,7 +171,7 @@ class S2CLimbStateTest {
     @Test
     void aForeignFormatIsStillReadableButNeverApplied() {
         S2CLimbState future = new S2CLimbState((byte) (S2CLimbState.FORMAT + 1), HOST, 1,
-                "corpunk:human", List.of("arm_l"), List.of(), List.of());
+                "corpunk:human", List.of("arm_l"), List.of(), List.of(), List.of());
 
         assertFalse(future.isSupported());
         assertEquals(1, future.revision(), "the guard is a separate question from the parse");

@@ -1,7 +1,6 @@
 package dev.utf28.corpunk.data;
 
 import com.google.gson.JsonObject;
-import dev.utf28.corpunk.CP;
 import dev.utf28.corpunk.core.volume.LimbShape;
 import dev.utf28.corpunk.core.volume.VolumeGrid;
 import dev.utf28.corpunk.shape.ShapeProvider;
@@ -18,10 +17,15 @@ import java.util.Set;
  *
  * <p>Shapes are the one table a saved specimen bag depends on directly, so the grid edge limit is applied
  * here: a shape no grid could hold is refused at load, not at placement.
+ *
+ * <p>Like {@link AnatomyLoader}, the directory is namespace-free: vanilla lists
+ * {@code data/<namespace>/<directory>}, so this reads {@code data/corpunk/limb_shape/**}. The dump writer
+ * spells the same tree as {@code data/corpunk/limb_shape} because it writes under the namespace, and
+ * {@code ShapeDumpWriterTest} pins the two halves to one another.
  */
 public final class ShapeLoader extends CorpunkJsonListener<LimbShape> {
 
-    public static final String DIRECTORY = CP.MODID + "/limb_shape";
+    public static final String DIRECTORY = "limb_shape";
 
     public ShapeLoader() {
         this(VolumeGrid.MAX_EDGE_DEFAULT);

@@ -29,8 +29,8 @@ import java.util.UUID;
  * {@code PlayerEvent.Clone}, and grafting onto the reference from before the death writes attributes onto a
  * corpse.
  *
- * <p>Mutators return booleans and never throw, because the callers are a network packet from a client, a
- * command from an operator, and a datapack that may have changed since the save was written.
+ * <p>Mutators answer rather than throw, because the callers are a network packet from a client, a command
+ * from an operator, and a datapack that may have changed since the save was written.
  */
 public final class LimbBody implements ILimbBody {
 
@@ -41,6 +41,8 @@ public final class LimbBody implements ILimbBody {
     private final String anatomyId;
     private final Set<BodySocket> sockets;
     private final Map<BodySocket, LimbInstance> placed = new LinkedHashMap<>();
+    /** Declared sockets whose own part was taken off and that nothing has been mounted on since. */
+    private final Set<BodySocket> missing = new LinkedHashSet<>();
     /** Limbs the read could not mount, kept so their attribute credit can still be removed. */
     private final List<LimbInstance> ghosts = new ArrayList<>();
     private final List<Runnable> listeners = new ArrayList<>();
@@ -113,6 +115,7 @@ public final class LimbBody implements ILimbBody {
         body.issues.addAll(issues);
         if (occupancy != null) {
             body.placed.putAll(occupancy.placed());
+            body.missing.addAll(occupancy.missing());
             body.ghosts.addAll(occupancy.rejected());
             body.auditIds = new ArrayList<>(occupancy.taggedIds());
             reportRefusals(body.issues, body.anatomyId, occupancy);
@@ -133,6 +136,8 @@ public final class LimbBody implements ILimbBody {
         sockets.addAll(fresh.sockets);
         placed.clear();
         placed.putAll(fresh.placed);
+        missing.clear();
+        missing.addAll(fresh.missing);
         ghosts.clear();
         ghosts.addAll(fresh.ghosts);
         issues.clear();
@@ -159,6 +164,7 @@ public final class LimbBody implements ILimbBody {
     public void copyFrom(ILimbBody source) {
         if (readOnly || source == null || source == this) return;
         placed.clear();
+        missing.clear();
         ghosts.clear();
         for (BodySocket socket : source.sockets()) {
             LimbInstance limb = source.at(socket);
@@ -167,6 +173,9 @@ public final class LimbBody implements ILimbBody {
             else ghosts.add(limb);
         }
         if (source instanceof LimbBody original) {
+            for (BodySocket socket : original.missing) {
+                if (sockets.contains(socket)) missing.add(socket);
+            }
             for (LimbInstance ghost : original.ghosts) {
                 if (!contains(placed.values(), ghost) && !contains(ghosts, ghost)) ghosts.add(ghost);
             }
@@ -187,6 +196,7 @@ public final class LimbBody implements ILimbBody {
 
     private void adopt(SocketOccupancy occupancy) {
         placed.putAll(occupancy.placed());
+        missing.addAll(occupancy.missing());
         ghosts.addAll(occupancy.rejected());
         auditIds = new ArrayList<>(occupancy.taggedIds());
         reportRefusals(issues, anatomyId, occupancy);
@@ -254,11 +264,31 @@ public final class LimbBody implements ILimbBody {
     }
 
     @Override
-    public boolean install(LimbInstance limb, BodySocket socket) {
-        if (readOnly || limb == null || socket == null) return false;
-        if (!sockets.contains(socket)) return false;
-        placed.put(socket, limb);
+    public MountResult install(LimbInstance limb, BodySocket socket) {
+        if (readOnly || limb == null || socket == null) return MountResult.REFUSED;
+        if (!sockets.contains(socket)) return MountResult.REFUSED;
+        LimbInstance previous = placed.put(socket, limb);
+        missing.remove(socket);
         ghosts.removeIf(other -> other.id().equals(limb.id()));
+        touch();
+        return MountResult.of(previous);
+    }
+
+    @Override
+    public boolean isNative(BodySocket socket) {
+        return socket != null && sockets.contains(socket) && !placed.containsKey(socket)
+                && !missing.contains(socket);
+    }
+
+    /** Declared, nothing mounted, and the host's own part was taken off earlier. */
+    public boolean isMissing(BodySocket socket) {
+        return socket != null && missing.contains(socket);
+    }
+
+    @Override
+    public boolean removeNative(BodySocket socket) {
+        if (readOnly || !isNative(socket)) return false;
+        missing.add(socket);
         touch();
         return true;
     }
@@ -267,6 +297,8 @@ public final class LimbBody implements ILimbBody {
     public boolean detach(BodySocket socket) {
         if (readOnly || socket == null) return false;
         if (placed.remove(socket) == null) return false;
+        // Whatever the host was born with did not come back: the socket is empty from here on.
+        missing.add(socket);
         touch();
         return true;
     }
@@ -314,6 +346,7 @@ public final class LimbBody implements ILimbBody {
             if (limb != null) builder.offer(socket.id(), limb);
         }
         for (LimbInstance ghost : ghosts) builder.offer(null, ghost);
+        for (BodySocket socket : missing) builder.markMissing(socket.id());
         return builder.build();
     }
 

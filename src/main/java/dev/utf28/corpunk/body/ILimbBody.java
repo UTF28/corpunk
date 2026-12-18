@@ -17,9 +17,9 @@ import java.util.UUID;
  * {@link dev.utf28.corpunk.volume.IVolumeContainer}, and subject to the same rules: the server owns the
  * answer, the client only paints a mirror of it.
  *
- * <p>Socket set comes from the anatomy, so "zombie has no head socket" is a {@link #install} that returns
- * false rather than a crash. Sockets are identity-free strings-on-wheels ({@link BodySocket} is a record)
- * because a datapack must be able to invent one without a code change.
+ * <p>Socket set comes from the anatomy, so "zombie has no head socket" is a {@link #install} that comes
+ * back refused rather than a crash. Sockets are identity-free strings-on-wheels ({@link BodySocket} is a
+ * record) because a datapack must be able to invent one without a code change.
  *
  * <p>{@code @AutoRegisterCapability} sits on the interface for the same reason it sits on
  * {@code IVolumeContainer}: FML scans the annotation at mod load and names the capability after the annotated
@@ -53,13 +53,28 @@ public interface ILimbBody {
     int revision();
 
     /**
-     * Mount a limb, replacing whatever was on that socket. The displaced limb is gone, not parked: a corpse
-     * drops what it was carrying, which is C3's job, and an interface that quietly kept a second copy would
-     * be a second source of truth.
+     * Mount a limb, replacing whatever was on that socket. The limb that was there comes back in the
+     * answer instead of being destroyed: a corpse drops what it was carrying, which is C3's job, and an
+     * interface that quietly kept a second copy would be a second source of truth.
      *
-     * @return false when the limb is null, the socket is undeclared, or the body is read-only
+     * @return {@link MountResult#REFUSED} when the limb is null, the socket is undeclared, or the body is
+     *         read-only; otherwise the mounted answer, carrying the displaced limb when there was one
      */
-    boolean install(LimbInstance limb, BodySocket socket);
+    MountResult install(LimbInstance limb, BodySocket socket);
+
+    /**
+     * Whether the host's own part is still on that socket. An empty socket is native until something says
+     * otherwise, which is what a save written before the three states existed has to keep meaning.
+     */
+    boolean isNative(BodySocket socket);
+
+    /**
+     * Take the host's own part off a socket, leaving it empty for good. The part itself is not a limb this
+     * body holds - whoever asks for it builds the item from the anatomy - so this only moves the state.
+     *
+     * @return false when the socket is undeclared, already empty, or the body is read-only
+     */
+    boolean removeNative(BodySocket socket);
 
     /** Take the limb off a socket and forget it. False when the socket is empty or the body is read-only. */
     boolean detach(BodySocket socket);

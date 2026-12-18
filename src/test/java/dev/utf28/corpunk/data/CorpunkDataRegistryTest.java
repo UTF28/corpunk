@@ -209,8 +209,8 @@ class CorpunkDataRegistryTest {
     void loaderCodesCarryTheirFamilyLetter() {
         assertEquals("S" + JsonCodes.MISSING, new ShapeLoader().code(JsonCodes.MISSING));
         assertEquals("A" + JsonCodes.MISSING, new AnatomyLoader().code(JsonCodes.MISSING));
-        assertEquals("corpunk/limb_shape", new ShapeLoader().getName());
-        assertEquals("corpunk/anatomy", new AnatomyLoader().getName());
+        assertEquals("limb_shape", new ShapeLoader().getName());
+        assertEquals("anatomy", new AnatomyLoader().getName());
         assertEquals(16, new ShapeLoader().maxEdge());
     }
 

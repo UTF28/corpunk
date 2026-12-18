@@ -25,6 +25,11 @@ import java.util.Set;
  * vanishing. Nothing here throws - the caller decides whether to warn, and the read side still freezes the
  * body on a structurally broken tag.
  *
+ * <p>A declared socket is in exactly one of three states: <b>native</b> (the host's own part is still there),
+ * <b>missing</b> (it was taken off and nothing replaced it) or <b>occupied</b>. Only the third was expressible
+ * before, which is why {@link #missing()} is the one piece of state a save has to carry: an empty socket with
+ * no entry in it is native, so a document written by an older build reads unchanged.
+ *
  * <p>Rejected limbs are kept, not discarded, because of {@link #graftable()}: if the audit list named a
  * limb that failed to place, its attributes are already credited to the host, so grafting must still see
  * it or the host keeps power from meat that is no longer attached.
@@ -52,9 +57,10 @@ public final class SocketOccupancy {
     private final List<LimbInstance> rejected;
     private final List<Rejection> rejections;
     private final List<String> taggedIds;
+    private final Set<BodySocket> missing;
 
     private SocketOccupancy(Set<BodySocket> declared, Map<BodySocket, LimbInstance> placed,
-                           List<Rejection> rejections, Set<String> taggedIds) {
+                           List<Rejection> rejections, Set<String> taggedIds, Set<BodySocket> missing) {
         this.declared = Collections.unmodifiableSet(new LinkedHashSet<>(declared));
         this.placed = Collections.unmodifiableMap(placed);
         this.rejections = List.copyOf(rejections);
@@ -65,6 +71,13 @@ public final class SocketOccupancy {
         this.rejected = List.copyOf(kept);
         // List, not Set: the audit column is rewritten verbatim, so a relog must not shuffle it.
         this.taggedIds = List.copyOf(taggedIds);
+        // Kept in declaration order and only where nothing is mounted: a limb that sits on a socket is a
+        // fact about the limb, and "the host's own part is gone" must never outrank it.
+        Set<BodySocket> gone = new LinkedHashSet<>();
+        for (BodySocket socket : this.declared) {
+            if (missing.contains(socket) && !this.placed.containsKey(socket)) gone.add(socket);
+        }
+        this.missing = Collections.unmodifiableSet(gone);
     }
 
     public static Builder builder(Collection<BodySocket> declared) {
@@ -91,6 +104,33 @@ public final class SocketOccupancy {
 
     public boolean isOccupied(BodySocket socket) {
         return placed.containsKey(socket);
+    }
+
+    /**
+     * Declared sockets whose own part is gone and which nothing has been mounted on since, in declaration
+     * order. The only thing that separates them from an untouched socket is this set, which is why a document
+     * written before the three states existed reads every empty declared socket as native.
+     */
+    public Set<BodySocket> missing() {
+        return missing;
+    }
+
+    public boolean isMissing(BodySocket socket) {
+        return missing.contains(socket);
+    }
+
+    /** The host's own part is still on that socket: declared, nothing mounted, never taken off. */
+    public boolean isNative(BodySocket socket) {
+        return declared.contains(socket) && !placed.containsKey(socket) && !missing.contains(socket);
+    }
+
+    /** Sockets that still carry the host's own part, in declaration order. */
+    public Set<BodySocket> nativeSockets() {
+        Set<BodySocket> out = new LinkedHashSet<>();
+        for (BodySocket socket : declared) {
+            if (isNative(socket)) out.add(socket);
+        }
+        return out;
     }
 
     public int size() {
@@ -147,6 +187,7 @@ public final class SocketOccupancy {
         private final List<Rejection> rejections = new ArrayList<>();
         private final Set<String> seenIds = new LinkedHashSet<>();
         private final Set<String> taggedIds = new LinkedHashSet<>();
+        private final Set<BodySocket> missing = new LinkedHashSet<>();
         /** How many entries this builder was handed, which is the index the stored list gave them. */
         private int offered;
 
@@ -159,6 +200,18 @@ public final class SocketOccupancy {
             for (String uuid : uuids) {
                 if (uuid != null && !uuid.isBlank()) taggedIds.add(uuid.trim().toLowerCase(Locale.ROOT));
             }
+            return this;
+        }
+
+        /**
+         * A declared socket whose own part is gone. Raw socket text like {@link #offer}; an id this body does
+         * not declare has no part to be missing, so it is dropped rather than refused - nothing about it can be
+         * reported against a list entry.
+         */
+        public Builder markMissing(String socket) {
+            if (socket == null || socket.isBlank()) return this;
+            BodySocket key = BodySocket.of(socket);
+            if (declared.contains(key)) missing.add(key);
             return this;
         }
 
@@ -197,7 +250,7 @@ public final class SocketOccupancy {
         }
 
         public SocketOccupancy build() {
-            return new SocketOccupancy(declared, placed, rejections, taggedIds);
+            return new SocketOccupancy(declared, placed, rejections, taggedIds, missing);
         }
     }
 }

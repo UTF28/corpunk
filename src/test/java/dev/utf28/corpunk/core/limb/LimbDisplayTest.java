@@ -1,5 +1,7 @@
 package dev.utf28.corpunk.core.limb;
 
+import dev.utf28.corpunk.core.volume.LimbModification;
+import dev.utf28.corpunk.core.volume.Precision;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -77,16 +79,45 @@ class LimbDisplayTest {
 
         List<LimbDisplay.Line> lines = LimbDisplay.tooltip(limb);
         assertEquals(List.of("corpunk.tooltip.origin", "corpunk.tooltip.vitality", "corpunk.stage.fresh",
+                "corpunk.identification.unidentified",
                 "corpunk.attribute.mana_conduit", "corpunk.attribute.mass",
                 "corpunk.attribute.nerve_density", "corpunk.attribute.vessel_caliber",
                 "corpunk.tooltip.quality", "corpunk.tooltip.shape"),
                 lines.stream().map(LimbDisplay.Line::key).toList());
 
-        assertEquals(List.of("minecraft:zombie"), lines.get(0).args());
-        assertEquals(List.of(LimbDisplay.bar(0.9), LimbDisplay.percent(0.9)), lines.get(1).args());
-        assertEquals(List.of(), lines.get(2).args());
-        assertEquals(List.of("3.4"), lines.get(4).args());
-        assertEquals(List.of("corpunk:arm_left"), lines.get(8).args());
+        assertEquals(List.of("minecraft:zombie"), argsOf(lines, "corpunk.tooltip.origin"));
+        assertEquals(List.of(LimbDisplay.bar(0.9), LimbDisplay.percent(0.9)),
+                argsOf(lines, "corpunk.tooltip.vitality"));
+        assertEquals(List.of(), argsOf(lines, "corpunk.stage.fresh"));
+        assertEquals(List.of("3.4"), argsOf(lines, "corpunk.attribute.mass"));
+        assertEquals(List.of("corpunk:arm_left"), argsOf(lines, "corpunk.tooltip.shape"));
+    }
+
+    /**
+     * The state line sits above the attributes because on an unidentified limb those numbers are the
+     * anatomy's public base values - a player comparing two arms has to know that before reading them.
+     */
+    @Test
+    void theIdentificationStateIsNamedForEveryTier() {
+        assertEquals("corpunk.identification.unidentified",
+                LimbDisplay.identificationKey(LimbGeneration.State.UNIDENTIFIED));
+        assertEquals("corpunk.identification.level_1",
+                LimbDisplay.identificationKey(LimbGeneration.State.LEVEL_1));
+        assertEquals("corpunk.identification.level_2",
+                LimbDisplay.identificationKey(LimbGeneration.State.LEVEL_2));
+
+        LimbInstance identified = limb(1.0, 14.0).withGeneration(LimbGeneration.level1(
+                List.of(new LimbModification(LimbModification.Kind.CUT, Precision.CUBE, new int[]{3}, 7L)),
+                UUID.nameUUIDFromBytes("snapshot".getBytes())));
+        assertEquals("corpunk.identification.level_1", LimbDisplay.tooltip(identified).get(2).key(),
+                "a limb with no origin line puts the state after vitality and stage");
+    }
+
+    private static List<String> argsOf(List<LimbDisplay.Line> lines, String key) {
+        for (LimbDisplay.Line line : lines) {
+            if (line.key().equals(key)) return line.args();
+        }
+        throw new AssertionError("no tooltip line for " + key);
     }
 
     /** A forged limb has no corpse to name, and "From: unknown" would be the only useless line. */

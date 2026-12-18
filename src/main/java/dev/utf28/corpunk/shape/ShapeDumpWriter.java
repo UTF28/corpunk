@@ -36,8 +36,10 @@ public final class ShapeDumpWriter {
 
     /**
      * Where a dump goes, spelled against {@code ShapeLoader.DIRECTORY} rather than imported from it: the
-     * writer belongs to the volume layer and must not depend on the loader. {@code ShapeDumpWriterTest}
-     * asserts the two strings still match.
+     * writer belongs to the volume layer and must not depend on the loader. This one is the path <em>under
+     * {@code data/}</em>, so it carries the namespace the loader does not - vanilla lists
+     * {@code data/<namespace>/<ShapeLoader.DIRECTORY>}. {@code ShapeDumpWriterTest} asserts the two halves
+     * still spell one tree.
      */
     public static final String DIRECTORY = CP.MODID + "/limb_shape";
 

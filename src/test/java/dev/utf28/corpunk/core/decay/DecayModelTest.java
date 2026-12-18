@@ -6,22 +6,22 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Decay is a function of elapsed time, not a per-tick accumulator. That is what keeps corpses in
- * unloaded chunks correct: {@code CorpseLedger} advances them from a single delta on chunk load.
+ * Decay is a function of elapsed time, not a per-step accumulator. That is what keeps a limb that sat in
+ * a chest for three days correct: it is priced from a single delta, not from having ticked.
  */
 class DecayModelTest {
 
     private static final DecayModel.Params ZOMBIE_ARM = DecayModel.Params.zombieArm();
 
     @Test
-    void noElapsedTicksMeansNoChange() {
+    void noElapsedTimeMeansNoChange() {
         assertEquals(1.0, DecayModel.vitalityAt(1.0, 0L, ZOMBIE_ARM), 1.0e-9);
         assertEquals(0.62, DecayModel.vitalityAt(0.62, -100L, ZOMBIE_ARM), 1.0e-9);
     }
 
     @Test
     void oneHalfLifeHalves() {
-        double halfLife = ZOMBIE_ARM.halfLifeTicks();
+        double halfLife = ZOMBIE_ARM.halfLifeMillis();
         assertEquals(0.5, DecayModel.vitalityAt(1.0, (long) halfLife, ZOMBIE_ARM), 1.0e-9);
         assertEquals(0.25, DecayModel.vitalityAt(1.0, (long) (2 * halfLife), ZOMBIE_ARM), 1.0e-9);
         assertEquals(0.25, DecayModel.vitalityAt(0.5, (long) halfLife, ZOMBIE_ARM), 1.0e-9);
@@ -59,7 +59,7 @@ class DecayModelTest {
         DecayModel.Params immortal = DecayModel.Params.immortal();
         assertEquals(1.0, DecayModel.vitalityAt(1.0, 10_000_000L, immortal), 1.0e-9);
         assertEquals(0.4, DecayModel.vitalityAt(0.4, 10_000_000L, immortal), 1.0e-9);
-        assertTrue(Double.isInfinite(DecayModel.ticksUntil(1.0, 0.5, immortal, false)));
+        assertTrue(Double.isInfinite(DecayModel.millisUntil(1.0, 0.5, immortal, false)));
     }
 
     @Test
@@ -86,30 +86,30 @@ class DecayModelTest {
     }
 
     @Test
-    void ticksUntilLandsOnTheRequestedStageBoundary() {
+    void millisUntilLandsOnTheRequestedStageBoundary() {
         double target = 0.45;
-        double ticks = DecayModel.ticksUntil(1.0, target, ZOMBIE_ARM, false);
+        double millis = DecayModel.millisUntil(1.0, target, ZOMBIE_ARM, false);
         assertEquals(DecayModel.Stage.SPOILED, DecayModel.stageOf(target));
-        // ticksUntil answers in fractional ticks while the scheduler counts whole ones, so the contract
-        // is a bracket rather than an equality: a tick before the crossing the limb has not decayed
-        // that far, on or after it it has. Casting the fraction to long silently floors it, which is
-        // exactly the off-by-one-tick bug this pins down.
-        assertTrue(DecayModel.vitalityAt(1.0, (long) Math.floor(ticks) - 1, ZOMBIE_ARM) > target,
-                "still above the stage line a tick earlier");
-        assertTrue(DecayModel.vitalityAt(1.0, (long) Math.ceil(ticks), ZOMBIE_ARM) <= target,
-                "the boundary tick must have crossed the stage line");
+        // millisUntil answers in fractions while a caller counts whole milliseconds, so the contract is a
+        // bracket rather than an equality: a millisecond before the crossing the limb has not decayed that
+        // far, on or after it it has. Casting the fraction to long silently floors it, which is exactly
+        // the off-by-one bug this pins down.
+        assertTrue(DecayModel.vitalityAt(1.0, (long) Math.floor(millis) - 1, ZOMBIE_ARM) > target,
+                "still above the stage line a millisecond earlier");
+        assertTrue(DecayModel.vitalityAt(1.0, (long) Math.ceil(millis), ZOMBIE_ARM) <= target,
+                "the boundary millisecond must have crossed the stage line");
     }
 
     @Test
-    void ticksUntilIsInfinityWhenThereIsNothingToDecay() {
-        assertTrue(Double.isInfinite(DecayModel.ticksUntil(0.5, 0.5, ZOMBIE_ARM, false)));
-        assertTrue(Double.isInfinite(DecayModel.ticksUntil(0.5, 0.9, ZOMBIE_ARM, false)));
+    void millisUntilIsInfinityWhenThereIsNothingToDecay() {
+        assertTrue(Double.isInfinite(DecayModel.millisUntil(0.5, 0.5, ZOMBIE_ARM, false)));
+        assertTrue(Double.isInfinite(DecayModel.millisUntil(0.5, 0.9, ZOMBIE_ARM, false)));
     }
 
     @Test
-    void graftingHalvesTheRemainingClock() {
-        double loose = DecayModel.ticksUntil(1.0, 0.45, ZOMBIE_ARM, false);
-        double grafted = DecayModel.ticksUntil(1.0, 0.45, ZOMBIE_ARM, true);
+    void graftingShortensTheRemainingClock() {
+        double loose = DecayModel.millisUntil(1.0, 0.45, ZOMBIE_ARM, false);
+        double grafted = DecayModel.millisUntil(1.0, 0.45, ZOMBIE_ARM, true);
         assertEquals(loose / 1.5, grafted, 1.0e-6);
     }
 

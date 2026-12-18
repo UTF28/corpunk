@@ -32,7 +32,7 @@ class CorpsePolicyTest {
         assertTrue(golem.leavesCorpse());
         assertEquals(DecayCurves.IMMORTAL, golem.paramsKey());
         assertEquals("mechanical-remains", golem.reason());
-        assertFalse(DecayCurves.resolve(golem.paramsKey()).halfLifeTicks() > 0.0,
+        assertFalse(DecayCurves.resolve(golem.paramsKey()).halfLifeMillis() > 0.0,
                 "the mechanical curve must have no half-life, or a golem rots");
     }
 

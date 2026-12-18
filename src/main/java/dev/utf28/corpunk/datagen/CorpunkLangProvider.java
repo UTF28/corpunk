@@ -5,6 +5,7 @@ import dev.utf28.corpunk.core.anatomy.AnatomySpec;
 import dev.utf28.corpunk.core.anatomy.FallbackFactory;
 import dev.utf28.corpunk.core.decay.DecayModel;
 import dev.utf28.corpunk.core.limb.LimbDisplay;
+import dev.utf28.corpunk.core.limb.LimbGeneration;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.registry.ModAttributes;
 import net.minecraft.data.CachedOutput;
@@ -109,6 +110,13 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
                 throw new IllegalStateException("decay stage " + stage + " is not named in the lang table");
             }
         }
+        for (LimbGeneration.State state : LimbGeneration.State.values()) {
+            String key = LimbDisplay.identificationKey(state);
+            if (!table.containsKey(key)) {
+                throw new IllegalStateException("identification state " + state
+                        + " is not named in the lang table");
+            }
+        }
         return table;
     }
 
@@ -197,6 +205,9 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
         out.put(LimbDisplay.STAGE_PREFIX + "wilting", row("萎缩", "Wilting"));
         out.put(LimbDisplay.STAGE_PREFIX + "spoiled", row("腐败", "Spoiled"));
         out.put(LimbDisplay.STAGE_PREFIX + "desiccated", row("干尸化", "Desiccated"));
+        out.put(LimbDisplay.IDENTIFICATION_PREFIX + "unidentified", row("未鉴定", "Unidentified"));
+        out.put(LimbDisplay.IDENTIFICATION_PREFIX + "level_1", row("已鉴定 · 一级", "Identified - Level 1"));
+        out.put(LimbDisplay.IDENTIFICATION_PREFIX + "level_2", row("已鉴定 · 二级", "Identified - Level 2"));
         out.put("corpunk.command.identify.needs_limb", row("主手里必须是肢体", "Hold a limb in your main hand"));
         out.put("corpunk.command.identify.unreadable",
                 row("这件肢体读不出来，无法鉴定", "This limb cannot be read, so it cannot be identified"));
@@ -213,6 +224,7 @@ final class CorpunkLangProvider extends CorpunkDataProvider {
         Map<String, String[]> out = new LinkedHashMap<>();
         out.put("head", row("头颅", "Head"));
         out.put("torso", row("躯干", "Torso"));
+        out.put("torso_gaunt", row("干瘪躯干", "Gaunt Torso"));
         out.put("left_arm", row("左臂", "Left Arm"));
         out.put("right_arm", row("右臂", "Right Arm"));
         out.put("left_leg", row("左腿", "Left Leg"));

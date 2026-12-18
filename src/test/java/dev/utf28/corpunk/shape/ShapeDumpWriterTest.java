@@ -123,7 +123,9 @@ class ShapeDumpWriterTest {
     /** The two constants exist in another package; the day they drift, dumps stop loading. */
     @Test
     void directoryAndSchemaStillMatchWhatTheLoaderReads() {
-        assertEquals(ShapeLoader.DIRECTORY, ShapeDumpWriter.DIRECTORY);
+        // The writer spells the tree under data/, so it carries the namespace the loader's directory
+        // deliberately leaves out: data/<namespace>/<ShapeLoader.DIRECTORY>.
+        assertEquals(dev.utf28.corpunk.CP.MODID + "/" + ShapeLoader.DIRECTORY, ShapeDumpWriter.DIRECTORY);
         assertEquals(ShapeJson.SCHEMA, ShapeDumpWriter.SCHEMA);
     }
 

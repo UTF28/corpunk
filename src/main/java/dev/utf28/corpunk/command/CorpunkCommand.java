@@ -27,6 +27,8 @@ import dev.utf28.corpunk.body.HostAttributeSink;
 import dev.utf28.corpunk.body.ILimbBody;
 import dev.utf28.corpunk.body.LimbBody;
 import dev.utf28.corpunk.body.ModAttributesBridge;
+import dev.utf28.corpunk.body.MountResult;
+import dev.utf28.corpunk.body.SocketFit;
 import dev.utf28.corpunk.corpse.CorpseLedger;
 import dev.utf28.corpunk.corpse.DecayService;
 import dev.utf28.corpunk.client.render.ShapeBaker;
@@ -56,8 +58,10 @@ import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.commands.arguments.EntityArgument;
+import net.minecraft.commands.arguments.ResourceLocationArgument;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
@@ -79,10 +83,16 @@ import java.util.concurrent.CompletableFuture;
  * Operator-facing readouts. Every subcommand prints what the server decided and on what evidence, because
  * the debug path for a wrong harvest is "which rule fired", not "which file is broken".
  *
- * <p>M1-B3 ships {@code anatomy}, {@code limb give} and {@code debug data}; M1-B4 adds {@code shape list}
- * and {@code shape bake}. {@code identify}, {@code give_bag} and {@code selftest} join from A4's follow-up
- * and E3. {@code limb give} exists so B3's in-game check runs against the loaded datapack instead of a
- * hand-typed {@code /give} blob.
+ * <p>The tree is {@code anatomy}, {@code limb give}, {@code shape}, {@code stats}, {@code graft},
+ * {@code identify} and {@code debug data|net|decay}; the client adds {@code probe}, {@code bones} and
+ * {@code bake} from {@link CorpunkProbeCommand}. {@code limb give} exists so an in-game check runs against
+ * the loaded datapack instead of a hand-typed {@code /give} blob, and {@code graft} is the write side of
+ * the body - the same calls the surgery table will make later.
+ *
+ * <p>Every argument that looks like a resource id is a {@link ResourceLocationArgument}. Brigadier's
+ * {@code word()} and its unquoted {@code string()} both stop at {@code :}, so a namespaced id typed as the
+ * completion list spells it can never reach the executor. Socket ids stay {@code word()} on purpose: a
+ * socket id is not a resource location, and {@code ResourceLocation} would invent a namespace for it.
  */
 public final class CorpunkCommand {
 
@@ -134,8 +144,8 @@ public final class CorpunkCommand {
 
     /**
      * {@code /corpunk stats [<target>]} - read-only by design: base value, total, and every modifier with
-     * corpunk's own marked. The write side lives in {@code graft}, which is a demonstration of the sink
-     * until C2's graft service owns a real limb inventory.
+     * corpunk's own marked. The write side is {@code graft}, which recomputes the host from the whole body
+     * through {@link GraftService}, so this stays the one place that only reads.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> statsBranch() {
         return Commands.literal("stats")
@@ -145,16 +155,43 @@ public final class CorpunkCommand {
     }
 
     /**
-     * {@code /corpunk graft hand <target>} installs the limb in that hand, {@code graft clear <target>}
-     * takes everything corpunk owns off. Both are one-call wrappers over {@code HostAttributeSink}, so what
-     * an operator sees here is exactly what C2 will call per tick of a real body.
+     * {@code /corpunk graft hand <target>} mounts the limb the operator holds onto the socket its anatomy
+     * declares for that limb type, {@code graft socket <target> <socket>} picks the socket by hand,
+     * {@code graft take <target> <socket>} removes the host's own part, and {@code graft clear <target>}
+     * takes everything corpunk owns off. All four are one-call wrappers over the same body, so what an
+     * operator sees here is exactly what the surgery table will call later.
      */
     private static LiteralArgumentBuilder<CommandSourceStack> graftBranch() {
         return Commands.literal("graft")
                 .then(Commands.literal("hand").then(Commands.argument("target", EntityArgument.entity())
                         .executes(CorpunkCommand::graftHand)))
+                .then(Commands.literal("socket")
+                        .then(Commands.argument("target", EntityArgument.entity())
+                                .then(Commands.argument("socket", StringArgumentType.word())
+                                        .suggests(CorpunkCommand::suggestSockets)
+                                        .executes(CorpunkCommand::graftSocket))))
+                .then(Commands.literal("take")
+                        .then(Commands.argument("target", EntityArgument.entity())
+                                .then(Commands.argument("socket", StringArgumentType.word())
+                                        .suggests(CorpunkCommand::suggestSockets)
+                                        .executes(CorpunkCommand::graftTake))))
                 .then(Commands.literal("clear").then(Commands.argument("target", EntityArgument.entity())
                         .executes(CorpunkCommand::graftClear)));
+    }
+
+    private static CompletableFuture<Suggestions> suggestSockets(CommandContext<CommandSourceStack> ctx,
+                                                                 SuggestionsBuilder builder) {
+        try {
+            ILimbBody body = BodyCaps.of(EntityArgument.getEntity(ctx, "target"));
+            if (body != null) {
+                List<String> ids = new ArrayList<>();
+                for (BodySocket socket : body.sockets()) ids.add(socket.id());
+                return SharedSuggestionProvider.suggest(ids, builder);
+            }
+        } catch (CommandSyntaxException ignored) {
+            // Completion is best-effort; an unresolvable target simply offers nothing.
+        }
+        return builder.buildFuture();
     }
 
     /**
@@ -190,10 +227,14 @@ public final class CorpunkCommand {
             return 0;
         }
         long seed = limb.id().getLeastSignificantBits();
+        // Identification measures the limb as it is now, so what it finds matches the tooltip the player
+        // just read. Unlike a hover this is an edit - the stack is rewritten below - so writing the settled
+        // reading and its baseline back is the honest thing rather than a read turned into a write.
+        LimbInstance current = GraftService.settled(limb, false);
         LimbInstance identified = level == LimbIdentificationService.LEVEL_2
-                ? LimbIdentificationService.identifyLevel2(limb,
-                        ShapeComposer.compose(preset, limb.generation()), seed)
-                : LimbIdentificationService.identifyLevel1(limb, preset, seed);
+                ? LimbIdentificationService.identifyLevel2(current,
+                        ShapeComposer.compose(preset, current.generation()), seed)
+                : LimbIdentificationService.identifyLevel1(current, preset, seed);
         if (identified == null) {
             source.sendFailure(Component.translatable("corpunk.command.identify.refused"));
             return 0;
@@ -217,22 +258,22 @@ public final class CorpunkCommand {
                         .then(Commands.literal("entity").then(Commands.argument("target",
                                 EntityArgument.entity()).executes(CorpunkCommand::dumpEntity)))
                         .then(Commands.literal("spec").then(Commands.argument("id",
-                                StringArgumentType.word()).executes(CorpunkCommand::dumpSpec))));
+                                ResourceLocationArgument.id()).executes(CorpunkCommand::dumpSpec))));
     }
 
-    /** {@code /corpunk limb give <player> <limb> [from <entity_type>]}. */
+    /** {@code /corpunk limb give <target> <limb> [from <entity_type>]}. */
     private static LiteralArgumentBuilder<CommandSourceStack> limbBranch() {
         return Commands.literal("limb").then(Commands.literal("give")
-                .then(Commands.argument("target", EntityArgument.player())
+                .then(Commands.argument("target", EntityArgument.entity())
                         .executes(CorpunkCommand::needLimbId)
-                        .then(Commands.argument("limb", StringArgumentType.string())
+                        .then(Commands.argument("limb", ResourceLocationArgument.id())
                                 .suggests((ctx, builder) -> SharedSuggestionProvider
                                         .suggest(limbNames(), builder))
                                 .executes(ctx -> giveLimb(ctx, "unknown"))
                                 .then(Commands.literal("from")
-                                        .then(Commands.argument("entity_type", StringArgumentType.word())
-                                                .executes(ctx -> giveLimb(ctx,
-                                                        StringArgumentType.getString(ctx, "entity_type"))))))));
+                                        .then(Commands.argument("entity_type", ResourceLocationArgument.id())
+                                                .executes(ctx -> giveLimb(ctx, ResourceLocationArgument
+                                                        .getId(ctx, "entity_type").toString())))))));
     }
 
     /**
@@ -248,7 +289,7 @@ public final class CorpunkCommand {
                 .then(Commands.literal("list").executes(CorpunkCommand::listShapes))
                 .then(Commands.literal("bake").then(Commands.argument("target", EntityArgument.entity())
                         .executes(CorpunkCommand::explainBake)
-                        .then(Commands.argument("limb", StringArgumentType.string())
+                        .then(Commands.argument("limb", ResourceLocationArgument.id())
                                 .suggests(CorpunkCommand::suggestBakeable)
                                 .executes(CorpunkCommand::explainBake)
                                 .then(Commands.literal("via").then(Commands.argument("source",
@@ -339,7 +380,7 @@ public final class CorpunkCommand {
     private static int bakeShape(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         CommandSourceStack source = ctx.getSource();
         Entity target = EntityArgument.getEntity(ctx, "target");
-        LimbId limb = LimbId.parse(StringArgumentType.getString(ctx, "limb"));
+        LimbId limb = LimbId.parse(ResourceLocationArgument.getId(ctx, "limb").toString());
         AnatomyIndex.Result found = EntityAnatomyProbe.detect(target);
         AnatomySpec.LimbSpec spec = findPart(found, limb);
         if (spec == null) {
@@ -468,7 +509,7 @@ public final class CorpunkCommand {
     }
 
     /**
-     * A bare {@code /corpunk limb give <player>} prints the menu rather than failing on syntax, because
+     * A bare {@code /corpunk limb give <target>} prints the menu rather than failing on syntax, because
      * the operator's next question is always "which ids does the pack I just installed actually declare".
      */
     private static int needLimbId(CommandContext<CommandSourceStack> ctx) {
@@ -483,11 +524,20 @@ public final class CorpunkCommand {
      * Forges one limb and hands it over. Deliberately not {@code /give} with an NBT blob: the point of
      * this subcommand is that the item, its name, its attributes and its vitality bar all come from the
      * loaded datapack, which is what an in-game check of B3 needs to prove.
+     *
+     * <p>Any living entity can be the target, not only a player: a player gets it in the inventory, anything
+     * else holds it in its main hand, which is the second place {@code graft} looks for a limb. That is what
+     * makes the suggestion {@code graft} prints when a mob holds nothing actually followable.
      */
     private static int giveLimb(CommandContext<CommandSourceStack> ctx, String from)
             throws CommandSyntaxException {
-        Player target = EntityArgument.getPlayer(ctx, "target");
-        LimbId limb = LimbId.parse(StringArgumentType.getString(ctx, "limb"));
+        Entity target = EntityArgument.getEntity(ctx, "target");
+        if (!(target instanceof LivingEntity)) {
+            ctx.getSource().sendFailure(Component.literal(target.getName().getString()
+                    + " cannot hold a limb; give it to a living entity"));
+            return 0;
+        }
+        LimbId limb = LimbId.parse(ResourceLocationArgument.getId(ctx, "limb").toString());
         long now = target.level().getGameTime();
         Origin origin = new Origin(from, null, target.level().dimension().location().toString(), now);
 
@@ -496,14 +546,19 @@ public final class CorpunkCommand {
                 .withOrigin(origin);
 
         ItemStack stack = LimbItem.stackFor(instance);
-        if (!target.getInventory().add(stack)) {
-            target.drop(stack, false);
+        String where;
+        if (target instanceof Player player) {
+            if (!player.getInventory().add(stack)) player.drop(stack, false);
+            where = "into the inventory";
+        } else {
+            ((LivingEntity) target).setItemInHand(InteractionHand.MAIN_HAND, stack);
+            where = "into its main hand";
         }
         String verdict = part == null ? "no loaded datapack declares " + limb.asString()
                 + ", so it carries no attributes" : "attributes from the loaded datapack";
         ctx.getSource().sendSuccess(() -> Component.literal("gave " + target.getScoreboardName() + " "
-                + limb.asString() + " (vitality " + LimbDisplay.percent(instance.vitality()) + ", quality "
-                + LimbDisplay.number(instance.quality()) + "; " + verdict + ")"), true);
+                + limb.asString() + " " + where + " (vitality " + LimbDisplay.percent(instance.vitality())
+                + ", quality " + LimbDisplay.number(instance.quality()) + "; " + verdict + ")"), true);
         return 1;
     }
 
@@ -534,7 +589,7 @@ public final class CorpunkCommand {
 
     /** A spec id instead of an entity: the file's own view, with no ladder and no inheritance. */
     private static int dumpSpec(CommandContext<CommandSourceStack> ctx) {
-        String id = StringArgumentType.getString(ctx, "id");
+        String id = ResourceLocationArgument.getId(ctx, "id").toString();
         print(ctx.getSource(), "anatomy " + id, List.of(CorpunkDataRegistry.describe(id).split("\n")));
         return 1;
     }
@@ -603,11 +658,14 @@ public final class CorpunkCommand {
     }
 
     /**
-     * Mounts the limb in the target's main hand onto the socket its anatomy declares for that limb type, then
+     * Mounts the limb the operator holds onto the socket its anatomy declares for that limb type, then
      * recomputes the host from the whole body. That turns this command into a check of the storage path rather
      * than only of the sink: running it twice with the same item is idempotent, a second limb replaces the one
      * on its socket, the result survives a relog and a respawn, and {@code graft clear} takes limbs off instead
      * of only deleting modifiers.
+     *
+     * <p>The limb is read from the operator's own hand when there is one and from the target's main hand
+     * otherwise, so a console command keeps behaving exactly as it did.
      *
      * <p>The item stays in the hand. Moving inventory is M2's rule (warn first, enforce later), and a command
      * that silently ate an item would make the storage test destructive.
@@ -616,18 +674,15 @@ public final class CorpunkCommand {
         CommandSourceStack source = ctx.getSource();
         LivingEntity living = livingTarget(ctx);
         if (living == null) return 0;
-        LimbInstance held = LimbItem.ofStack(living.getItemBySlot(EquipmentSlot.MAINHAND));
+        LimbInstance held = heldLimb(source, living);
         if (held == null) {
-            source.sendFailure(Component.literal(living.getName().getString() + "'s main hand carries no"
-                    + " readable limb; try /corpunk limb give " + living.getScoreboardName() + " <limb>"));
+            source.sendFailure(Component.literal("no readable limb in the operator's or "
+                    + living.getName().getString() + "'s main hand; try /corpunk limb give "
+                    + living.getUUID() + " <limb>"));
             return 0;
         }
-        LimbBody body = BodyCaps.mutable(living);
-        if (body == null) {
-            source.sendFailure(Component.literal("this build could not read " + living.getName().getString()
-                    + "'s limb body; /corpunk stats " + living.getScoreboardName() + " says why"));
-            return 0;
-        }
+        LimbBody body = mutableBody(source, living);
+        if (body == null) return 0;
         AnatomyIndex.Result anatomy = EntityAnatomyProbe.detect(living);
         BodySocket socket = anatomy.spec() == null ? null : anatomy.spec().socketFor(held.limbId());
         if (socket == null) {
@@ -635,27 +690,132 @@ public final class CorpunkCommand {
                     + held.limbId().asString() + "; its sockets are " + socketNames(body.sockets())));
             return 0;
         }
-        if (!body.install(held, socket)) {
+        return graft(source, living, body, anatomy, held, socket);
+    }
+
+    /** The same mount with the socket named by hand, which is how a limb is put where its type does not fit. */
+    private static int graftSocket(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        LivingEntity living = livingTarget(ctx);
+        if (living == null) return 0;
+        LimbInstance held = heldLimb(source, living);
+        if (held == null) {
+            source.sendFailure(Component.literal("no readable limb in the operator's or "
+                    + living.getName().getString() + "'s main hand; try /corpunk limb give "
+                    + living.getUUID() + " <limb>"));
+            return 0;
+        }
+        LimbBody body = mutableBody(source, living);
+        if (body == null) return 0;
+        BodySocket socket = BodySocket.of(StringArgumentType.getString(ctx, "socket"));
+        if (!body.sockets().contains(socket)) {
+            source.sendFailure(Component.literal(living.getName().getString() + " declares no socket "
+                    + socket.id() + "; its sockets are " + socketNames(body.sockets())));
+            return 0;
+        }
+        return graft(source, living, body, EntityAnatomyProbe.detect(living), held, socket);
+    }
+
+    /**
+     * The shared mount: check the socket's space, hand back whatever came off, recompute the host from the
+     * whole body, and tell everyone tracking it. Pushing is not optional - a client that never learns about
+     * the edit keeps painting the part it had.
+     */
+    private static int graft(CommandSourceStack source, LivingEntity living, LimbBody body,
+                             AnatomyIndex.Result anatomy, LimbInstance held, BodySocket socket) {
+        AnatomySpec.LimbSpec part = anatomy.spec() == null ? null : anatomy.spec().bySocket(socket);
+        if (!SocketFit.fits(part, held)) {
+            source.sendFailure(Component.literal(held.limbId().asString() + " is "
+                    + SocketFit.describe(SocketFit.shapeOf(held)) + ", which does not fit socket "
+                    + socket.id() + " (" + SocketFit.describe(SocketFit.spaceOf(part)) + ")"));
+            return 0;
+        }
+        List<ItemStack> handed = new ArrayList<>();
+        boolean nativePart = body.isNative(socket);
+        if (nativePart && part != null) {
+            // The host's own part comes off before anything is mounted over it, and it is not thrown away.
+            handed.add(LimbItem.stackFor(LimbInstanceFactory.from(part,
+                    LimbInstanceFactory.originOf(living), living.level().getGameTime())));
+        }
+        MountResult result = body.install(held, socket);
+        if (!result.mounted()) {
             source.sendFailure(Component.literal(body.anatomyId() + " refused to mount " + socket + " - "
                     + (body.isReadOnly() ? rejection(body) : "socket not declared")));
             return 0;
         }
+        if (result.displaced() != null) handed.add(LimbItem.stackFor(result.displaced()));
+        handBack(source, living, handed);
         List<HostAttributeSink.Applied> applied = GraftService.recompute(living, body);
+        LimbStatePackets.push(living);
+        // Printed from the settled copy, because the modifiers above were computed from one: printing the
+        // stored reading would show a number the host is not actually running on.
+        LimbInstance mounted = GraftService.settled(held, true);
         List<String> lines = new ArrayList<>();
-        for (ModifierPlan plan : GraftMath.planFor(held, ModAttributesBridge.INSTANCE)) {
+        for (ModifierPlan plan : GraftMath.planFor(mounted, ModAttributesBridge.INSTANCE)) {
             lines.add(held.limbId().asString() + " " + plan.sourceKey() + " "
-                    + LimbDisplay.number(held.attributes().get(plan.sourceKey(), 0.0)) + " -> "
+                    + LimbDisplay.number(mounted.attributes().get(plan.sourceKey(), 0.0)) + " -> "
                     + LimbDisplay.number(plan.value()) + " on " + plan.forgeKey());
         }
         for (HostAttributeSink.Applied a : applied) {
             lines.add("wrote " + a.name() + " " + LimbDisplay.number(a.amount()) + " op" + a.operation()
                     + " uuid " + a.uuid());
         }
+        if (!handed.isEmpty()) lines.add("handed " + handed.size() + " part(s) back to the operator");
+        if (nativePart && part == null) {
+            lines.add("no anatomy part describes socket " + socket.id()
+                    + ", so the host's own part left without an item");
+        }
         print(source, "grafted " + held.limbId().asString() + " onto " + socket + " of "
-                + living.getName().getString() + " (vitality " + LimbDisplay.percent(held.vitality())
+                + living.getName().getString() + " (vitality " + LimbDisplay.percent(mounted.vitality())
                 + ", body rev " + body.revision() + "): " + applied.size() + " modifier(s), stored in"
                 + " corpunk_body so a relog keeps them", lines);
         return applied.size();
+    }
+
+    /**
+     * Takes the host's own part off a socket and hands it over as an item. This is the half of
+     * "the old part can only be taken once" a player can actually try: after this the socket is missing,
+     * not native, so a second take is refused by the state rather than by anyone's memory.
+     */
+    private static int graftTake(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
+        CommandSourceStack source = ctx.getSource();
+        LivingEntity living = livingTarget(ctx);
+        if (living == null) return 0;
+        LimbBody body = mutableBody(source, living);
+        if (body == null) return 0;
+        BodySocket socket = BodySocket.of(StringArgumentType.getString(ctx, "socket"));
+        if (!body.sockets().contains(socket)) {
+            source.sendFailure(Component.literal(living.getName().getString() + " declares no socket "
+                    + socket.id() + "; its sockets are " + socketNames(body.sockets())));
+            return 0;
+        }
+        if (!body.isNative(socket)) {
+            LimbInstance mounted = body.at(socket);
+            source.sendFailure(Component.literal("socket " + socket.id() + " of " + living.getName().getString()
+                    + (mounted == null ? " already lost its own part"
+                    : " carries " + mounted.limbId().asString() + ", not the host's own part")));
+            return 0;
+        }
+        AnatomyIndex.Result anatomy = EntityAnatomyProbe.detect(living);
+        AnatomySpec.LimbSpec part = anatomy.spec() == null ? null : anatomy.spec().bySocket(socket);
+        if (part == null) {
+            source.sendFailure(Component.literal(anatomy.entityTypeId() + " has no part on socket "
+                    + socket.id() + ", so there is no item to forge for it"));
+            return 0;
+        }
+        LimbInstance own = LimbInstanceFactory.from(part, LimbInstanceFactory.originOf(living),
+                living.level().getGameTime());
+        if (!body.removeNative(socket)) {
+            source.sendFailure(Component.literal(body.anatomyId() + " refused to give up " + socket));
+            return 0;
+        }
+        handBack(source, living, List.of(LimbItem.stackFor(own)));
+        GraftService.recompute(living, body);
+        LimbStatePackets.push(living);
+        print(source, "took the host's own " + part.limb().asString() + " off socket " + socket.id() + " of "
+                + living.getName().getString() + " (body rev " + body.revision()
+                + "); the socket stays empty until something is mounted on it", List.of());
+        return 1;
     }
 
     /**
@@ -669,10 +829,53 @@ public final class CorpunkCommand {
         LimbBody body = BodyCaps.mutable(living);
         int detached = body == null ? 0 : body.detachAll();
         int removed = GraftService.clear(living);
+        LimbStatePackets.push(living);
         source.sendSuccess(() -> Component.literal("detached " + detached + " limb(s) and removed " + removed
                 + " corpunk modifier(s) from " + living.getName().getString()
-                + "; every attribute is back to its base value"), true);
+                + "; every attribute is back to its base value, and every socket that carried a limb stays"
+                + " empty - the host's own parts do not come back"), true);
         return removed;
+    }
+
+    /** The limb to mount: the operator's own hand first, the target's main hand otherwise. */
+    @Nullable
+    private static LimbInstance heldLimb(CommandSourceStack source, LivingEntity target) {
+        Player operator = source.getPlayer();
+        if (operator != null) {
+            LimbInstance held = LimbItem.ofStack(operator.getMainHandItem());
+            if (held != null) return held;
+        }
+        return LimbItem.ofStack(target.getItemBySlot(EquipmentSlot.MAINHAND));
+    }
+
+    /** A body this build can actually edit, with the reason already sent when it cannot. */
+    @Nullable
+    private static LimbBody mutableBody(CommandSourceStack source, LivingEntity living) {
+        LimbBody body = BodyCaps.mutable(living);
+        if (body == null) {
+            source.sendFailure(Component.literal("this build could not read " + living.getName().getString()
+                    + "'s limb body; /corpunk stats " + living.getScoreboardName() + " says why"));
+            return null;
+        }
+        if (body.isReadOnly()) {
+            source.sendFailure(Component.literal(living.getName().getString() + "'s limb body is frozen"
+                    + " read-only (" + rejection(body) + "), so nothing can be mounted on it"));
+            return null;
+        }
+        return body;
+    }
+
+    /**
+     * Whatever came off a body goes to the operator, and to the floor at the host's feet when there is no
+     * operator or no room. Dropping at the host rather than at the caller is deliberate: the part came out
+     * of that body, so that is where a player looks for it.
+     */
+    private static void handBack(CommandSourceStack source, LivingEntity target, List<ItemStack> stacks) {
+        if (stacks.isEmpty()) return;
+        Player operator = source.getPlayer();
+        for (ItemStack stack : stacks) {
+            if (operator == null || !operator.getInventory().add(stack)) target.spawnAtLocation(stack);
+        }
     }
 
     /**
@@ -688,12 +891,14 @@ public final class CorpunkCommand {
             LimbInstance limb = body.at(socket);
             if (limb != null) {
                 mounted.add(socket.id() + "=" + limb.limbId().asString() + " "
-                        + LimbDisplay.percent(limb.vitality()));
+                        + LimbDisplay.percent(GraftService.settled(limb, true).vitality()));
             }
         }
         int credited = body.graftLimbs().size() - body.limbs().size();
-        return "body " + body.anatomyId() + " rev " + body.revision() + ", " + mounted.size() + " of "
-                + body.sockets().size() + " socket(s) filled: "
+        // The host id is printed because "two mobs share one body" is the accusation this readout has to be
+        // able to refute: run it on both and compare the ids, not the names - every zombie is called 僵尸.
+        return "body " + body.anatomyId() + " of host " + body.hostId() + " rev " + body.revision() + ", "
+                + mounted.size() + " of " + body.sockets().size() + " socket(s) filled: "
                 + (mounted.isEmpty() ? "(none)" : String.join(", ", mounted))
                 + (credited > 0 ? " | " + credited + " refused limb(s) still credited (N0009/N0005)" : "")
                 + (body.isReadOnly() ? " [READ-ONLY: " + rejection(body) + "]" : "")

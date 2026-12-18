@@ -1,5 +1,6 @@
 package dev.utf28.corpunk.core.limb;
 
+import dev.utf28.corpunk.core.decay.DecayModel;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -171,5 +172,74 @@ class LimbInstanceTest {
         assertEquals(0, sparse.attributes().size());
         assertEquals(0, sparse.tags().size());
         assertEquals(Origin.unknown(), sparse.origin());
+    }
+
+    private static final DecayModel.Params FLESH = DecayModel.Params.zombieArm();
+    private static final long NOW = 1_700_000_000_000L;
+
+    @Test
+    void theFirstSettleGivesALegacyLimbABaselineWithoutChargingIt() {
+        LimbInstance legacy = fresh(Map.of(), 0.8);
+        assertEquals(0L, legacy.settledAtMillis(), "nothing has priced this limb yet");
+
+        LimbInstance settled = legacy.settle(NOW, FLESH);
+        assertEquals(0.8, settled.vitality(), 1.0e-9,
+                "an old limb cannot say how long it has been rotting, and guessing would rob or gift the player");
+        assertEquals(NOW, settled.settledAtMillis());
+    }
+
+    @Test
+    void settlingTwiceAtTheSameInstantChargesNothing() {
+        LimbInstance once = fresh(Map.of(), 1.0).settle(NOW, FLESH).settle(NOW + 600_000L, FLESH);
+        LimbInstance twice = once.settle(NOW + 600_000L, FLESH);
+
+        assertEquals(once.vitality(), twice.vitality(), 1.0e-12, "looking at a limb must not rot it");
+        assertEquals(once.settledAtMillis(), twice.settledAtMillis());
+    }
+
+    @Test
+    void aClockBehindTheBaselineMovesNothing() {
+        LimbInstance settled = fresh(Map.of(), 1.0).settle(NOW, FLESH);
+        LimbInstance behind = settled.settle(NOW - 600_000L, FLESH);
+
+        assertEquals(settled.vitality(), behind.vitality(), 1.0e-12, "meat does not un-rot");
+        assertEquals(NOW, behind.settledAtMillis(),
+                "dragging the baseline back would charge the same span again when the clock catches up");
+    }
+
+    @Test
+    void twoSettlementsChargeTheSameAsOne() {
+        long half = (long) FLESH.halfLifeMillis();
+        LimbInstance stepped = fresh(Map.of(), 1.0).settle(NOW, FLESH)
+                .settle(NOW + half / 2, FLESH)
+                .settle(NOW + half, FLESH);
+        LimbInstance direct = fresh(Map.of(), 1.0).settle(NOW, FLESH).settle(NOW + half, FLESH);
+
+        assertEquals(0.5, stepped.vitality(), 1.0e-9);
+        assertEquals(direct.vitality(), stepped.vitality(), 1.0e-9,
+                "however often a limb is looked at, the same span costs the same");
+    }
+
+    @Test
+    void anInstalledLimbSpoilsQuickerThanOneInABag() {
+        LimbInstance bag = fresh(Map.of(), 1.0).settle(NOW, FLESH).settle(NOW + 600_000L, FLESH, false);
+        LimbInstance host = fresh(Map.of(), 1.0).settle(NOW, FLESH).settle(NOW + 600_000L, FLESH, true);
+        assertTrue(host.vitality() < bag.vitality(),
+                "installation is a wound; an attached limb must spoil quicker than one in a bag");
+    }
+
+    @Test
+    void anUnpricedLimbIsLeftExactlyAsItWas() {
+        LimbInstance legacy = fresh(Map.of(), 0.8);
+        LimbInstance untouched = legacy.settle(NOW, null);
+        assertEquals(0.8, untouched.vitality(), 1.0e-9);
+        assertEquals(0L, untouched.settledAtMillis(), "a missing curve is not a reason to invent a baseline");
+    }
+
+    @Test
+    void writingVitalityByHandKeepsTheBaseline() {
+        LimbInstance settled = fresh(Map.of(), 1.0).settle(NOW, FLESH);
+        assertEquals(NOW, settled.withVitality(0.3).settledAtMillis(),
+                "a hand-written number is still a reading taken at the baseline, not a new one");
     }
 }

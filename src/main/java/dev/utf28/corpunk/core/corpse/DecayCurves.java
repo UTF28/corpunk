@@ -9,7 +9,7 @@ import java.util.Map;
 
 /**
  * The closed set of decay curves a ledger row may name. The ledger stores a <b>key</b>, never the curve:
- * writing {@code halfLifeTicks} into the save would make every corpse carry its own copy of a balance
+ * writing {@code halfLifeMillis} into the save would make every corpse carry its own copy of a balance
  * change, so re-tuning decay would silently do nothing to the corpses already in the world, and a row whose
  * pack vanished would still rot on a schedule nobody authored.
  *

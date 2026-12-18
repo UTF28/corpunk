@@ -26,6 +26,11 @@ class CorpseEntryTest {
         return new CorpseEntry(ID, harvestGameTime, List.of("corpunk:arm_left"), paramsKey);
     }
 
+    /** The curve is priced in milliseconds; a ledger row is stamped in ticks, so a test needs the bridge. */
+    private static long halfLifeTicks() {
+        return (long) (ZOMBIE.halfLifeMillis() / CorpseEntry.MILLIS_PER_TICK);
+    }
+
     @Test
     void aRowNeedsOnlyAUuidAndPricesNothingItself() {
         CorpseEntry fresh = row(1000L, "corpunk:zombie");
@@ -40,7 +45,7 @@ class CorpseEntryTest {
     @Test
     void oneHalfLifeAfterDeathMeansHalfVitality() {
         CorpseEntry fell = row(0L, "corpunk:zombie");
-        long halfLife = (long) ZOMBIE.halfLifeTicks();
+        long halfLife = halfLifeTicks();
         assertEquals(0.5, fell.vitalityAt(halfLife, ZOMBIE), 1.0e-9);
         assertEquals(DecayModel.Stage.WILTING, fell.stageAt(halfLife, ZOMBIE),
                 "the half-life lands exactly on the FRESH/WILTING cut");
@@ -85,9 +90,9 @@ class CorpseEntryTest {
     @Test
     void describePrintsItsOwnArithmetic() {
         CorpseEntry fell = new CorpseEntry(ID, 0L, List.of("corpunk:arm_left", "corpunk:hand_left"), "");
-        String line = fell.describe((long) ZOMBIE.halfLifeTicks(), ZOMBIE);
+        String line = fell.describe(halfLifeTicks(), ZOMBIE);
         assertTrue(line.contains(ID.toString()), line);
-        assertTrue(line.contains("elapsed=" + (long) ZOMBIE.halfLifeTicks()), line);
+        assertTrue(line.contains("elapsed=" + halfLifeTicks()), line);
         assertTrue(line.contains("limbs=2"), line);
         assertTrue(line.contains("params=-"), "an empty key is printed as a dash, not as nothing");
         assertTrue(line.contains("vit=0.500"), line);

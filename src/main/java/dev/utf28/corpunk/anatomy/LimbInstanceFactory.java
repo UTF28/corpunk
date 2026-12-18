@@ -1,7 +1,6 @@
 package dev.utf28.corpunk.anatomy;
 
 import dev.utf28.corpunk.core.anatomy.AnatomySpec;
-import dev.utf28.corpunk.core.decay.DecayModel;
 import dev.utf28.corpunk.core.limb.LimbAttributes;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
@@ -70,17 +69,6 @@ public final class LimbInstanceFactory {
         if (entity == null) throw new IllegalArgumentException("no entity to harvest from");
         return new Origin(EntityAnatomyProbe.idOf(entity.getType()), entity.getUUID(),
                 entity.level().dimension().location().toString(), entity.level().getGameTime());
-    }
-
-    /**
-     * The same limb, measured at {@code nowTicks}. Additive by construction: ageing in one step and in
-     * a hundred ticks agree, which is what lets an unloaded corpse catch up from a single delta.
-     */
-    public static LimbInstance aged(LimbInstance limb, long nowTicks, DecayModel.Params params) {
-        if (limb == null || params == null) return limb;
-        long elapsed = nowTicks - limb.createdGameTime();
-        if (elapsed <= 0) return limb;
-        return limb.withVitality(DecayModel.vitalityAt(limb.vitality(), elapsed, params));
     }
 
     /** A limb with nothing behind it but a name - what {@code /corpunk limb give} falls back to. */

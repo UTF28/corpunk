@@ -1,5 +1,7 @@
 package dev.utf28.corpunk.core.limb;
 
+import dev.utf28.corpunk.core.decay.DecayModel;
+
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -25,6 +27,7 @@ public final class LimbInstance {
     private final long createdGameTime;
     private final Set<String> tags;
     private final LimbGeneration generation;
+    private final long settledAtMillis;
 
     public LimbInstance(UUID id, LimbId limbId, String shapeId, LimbAttributes attributes, double vitality,
                         Origin origin, long createdGameTime, Set<String> tags) {
@@ -41,6 +44,20 @@ public final class LimbInstance {
      */
     public LimbInstance(UUID id, LimbId limbId, String shapeId, LimbAttributes attributes, double vitality,
                         Origin origin, long createdGameTime, Set<String> tags, LimbGeneration generation) {
+        this(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags, generation, 0L);
+    }
+
+    /**
+     * As the nine-argument form, plus the wall-clock instant {@code vitality} was last settled at.
+     *
+     * <p>Zero means "never settled", which is what every limb written before real-time decay existed
+     * carries, and what a freshly harvested one carries until something reads it. It is not a stamp that
+     * can legitimately occur - the epoch is not a moment a server settled anything - so the two cases
+     * cannot be confused.
+     */
+    public LimbInstance(UUID id, LimbId limbId, String shapeId, LimbAttributes attributes, double vitality,
+                        Origin origin, long createdGameTime, Set<String> tags, LimbGeneration generation,
+                        long settledAtMillis) {
         this.id = id;
         this.limbId = limbId;
         this.shapeId = shapeId == null ? limbId.asString() : shapeId;
@@ -50,6 +67,7 @@ public final class LimbInstance {
         this.createdGameTime = createdGameTime;
         this.tags = tags == null ? Set.of() : Set.copyOf(tags);
         this.generation = generation == null ? LimbGeneration.UNIDENTIFIED : generation;
+        this.settledAtMillis = Math.max(0L, settledAtMillis);
     }
 
     public static LimbInstance of(LimbId limbId, String shapeId, LimbAttributes attributes, Set<String> tags) {
@@ -89,7 +107,7 @@ public final class LimbInstance {
         return attributes;
     }
 
-    /** 0..1; decays with time since {@code createdGameTime} and drives necrosis. */
+    /** 0..1, as of {@link #settledAtMillis()}; drives necrosis and every attribute it scales. */
     public double vitality() {
         return vitality;
     }
@@ -100,6 +118,14 @@ public final class LimbInstance {
 
     public long createdGameTime() {
         return createdGameTime;
+    }
+
+    /**
+     * Wall-clock milliseconds {@link #vitality()} was last settled at, or {@code 0} when nothing has
+     * settled it yet. Read it as "this number was true at that moment", never as an age.
+     */
+    public long settledAtMillis() {
+        return settledAtMillis;
     }
 
     public Set<String> tags() {
@@ -116,33 +142,74 @@ public final class LimbInstance {
     }
 
     public LimbInstance withVitality(double v) {
-        return new LimbInstance(id, limbId, shapeId, attributes, v, origin, createdGameTime, tags, generation);
+        return new LimbInstance(id, limbId, shapeId, attributes, v, origin, createdGameTime, tags, generation,
+                settledAtMillis);
+    }
+
+    public LimbInstance withSettledAt(long next) {
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags,
+                generation, next);
     }
 
     public LimbInstance withAttribute(String key, double value) {
         return new LimbInstance(id, limbId, shapeId, attributes.with(key, value), vitality, origin,
-                createdGameTime, tags, generation);
+                createdGameTime, tags, generation, settledAtMillis);
     }
 
     public LimbInstance withAttributes(LimbAttributes next) {
-        return new LimbInstance(id, limbId, shapeId, next, vitality, origin, createdGameTime, tags, generation);
+        return new LimbInstance(id, limbId, shapeId, next, vitality, origin, createdGameTime, tags, generation,
+                settledAtMillis);
     }
 
     public LimbInstance withId(UUID next) {
         return new LimbInstance(next, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags,
-                generation);
+                generation, settledAtMillis);
     }
 
     public LimbInstance withOrigin(Origin next) {
-        return new LimbInstance(id, limbId, shapeId, attributes, vitality, next, createdGameTime, tags, generation);
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, next, createdGameTime, tags,
+                generation, settledAtMillis);
     }
 
     public LimbInstance withCreatedGameTime(long next) {
-        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, next, tags, generation);
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, next, tags, generation,
+                settledAtMillis);
     }
 
     public LimbInstance withGeneration(LimbGeneration next) {
-        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags, next);
+        return new LimbInstance(id, limbId, shapeId, attributes, vitality, origin, createdGameTime, tags, next,
+                settledAtMillis);
+    }
+
+    /**
+     * Advance this limb to {@code nowMillis}. Three cases, and the third is the one that makes reading a
+     * limb twice safe:
+     *
+     * <ul>
+     *   <li><b>Never settled.</b> The baseline is established at {@code nowMillis} and the stored vitality
+     *       stands. A limb written before real-time decay existed cannot say how long it has been rotting,
+     *       and guessing would hand a player meat they did not earn - or take meat they did.</li>
+     *   <li><b>Clock behind the baseline.</b> Nothing moves. Settling would either re-charge a span already
+     *       paid for or, if the baseline were dragged back with the clock, charge it a second time when the
+     *       clock catches up.</li>
+     *   <li><b>Time passed.</b> The span is charged once and the baseline moves forward, so settling again
+     *       at the same instant charges nothing.</li>
+     * </ul>
+     *
+     * @param params the resolved curve; {@code null} leaves the limb alone rather than inventing a decay
+     */
+    public LimbInstance settle(long nowMillis, DecayModel.Params params) {
+        return settle(nowMillis, params, false);
+    }
+
+    public LimbInstance settle(long nowMillis, DecayModel.Params params, boolean grafted) {
+        if (params == null) return this;
+        if (settledAtMillis <= 0L) return withSettledAt(nowMillis);
+        long elapsed = nowMillis - settledAtMillis;
+        if (elapsed <= 0L) return this;
+        return new LimbInstance(id, limbId, shapeId, attributes,
+                DecayModel.vitalityAt(vitality, elapsed, params, grafted), origin, createdGameTime, tags,
+                generation, nowMillis);
     }
 
     /**

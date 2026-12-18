@@ -33,7 +33,7 @@ class CorpunkWireCodecTest {
 
     private static S2CLimbState sampleBody(int revision) {
         return new S2CLimbState(S2CLimbState.FORMAT, HOST, revision, "minecraft:zombie",
-                List.of("arm_l"), List.of(), List.of());
+                List.of("arm_l"), List.of(), List.of(), List.of());
     }
 
     @Test

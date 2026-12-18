@@ -44,7 +44,7 @@ public abstract class CorpunkJsonListener<T> extends SimpleJsonResourceReloadLis
     private final String what;
 
     /**
-     * @param directory data path under {@code data/}, e.g. {@code corpunk/anatomy}
+     * @param directory data path under {@code data/<namespace>/}, e.g. {@code anatomy}
      * @param family    validation-code letter for this kind, see {@code docs/dev/数据格式.md} §4
      * @param maxEdge   grid edge limit, shared with {@code VolumeGrid} so a shape the grid cannot hold
      *                  is refused at load time instead of at placement time
@@ -98,16 +98,23 @@ public abstract class CorpunkJsonListener<T> extends SimpleJsonResourceReloadLis
      * A file with a syntax error never reaches {@link #apply}: vanilla's {@code scanDirectory} catches the
      * Gson failure and logs it, dropping the entry. Comparing the on-disk listing against the prepared
      * map is how that silent loss becomes a player-visible {@code [CORPUNK-X0000]} instead.
+     *
+     * <p>The two sides are not in the same spelling: {@code listMatchingResources} answers with file
+     * locations ({@code corpunk:anatomy/corpunk/zombie.json}) while the prepared map is keyed by the ids
+     * vanilla stripped the directory from ({@code corpunk:corpunk/zombie}). Converting before comparing is
+     * the whole point - without it every file that loaded is reported as one that did not.
      */
     private void reportUnreadable(ResourceManager rm, Set<ResourceLocation> prepared,
                                   List<ValidationIssue> issues) {
+        FileToIdConverter converter = FileToIdConverter.json(directory);
         Set<ResourceLocation> onDisk;
         try {
-            onDisk = FileToIdConverter.json(directory).listMatchingResources(rm).keySet();
+            onDisk = converter.listMatchingResources(rm).keySet();
         } catch (RuntimeException e) {
             return;
         }
-        for (ResourceLocation id : new TreeSet<>(onDisk)) {
+        for (ResourceLocation file : new TreeSet<>(onDisk)) {
+            ResourceLocation id = converter.fileToId(file);
             if (prepared.contains(id)) continue;
             issues.add(ValidationIssue.error(code(JsonCodes.MALFORMED), id.toString(), "",
                     "is not valid JSON, so it was skipped before " + what + " could read it; the server "
@@ -123,7 +130,7 @@ public abstract class CorpunkJsonListener<T> extends SimpleJsonResourceReloadLis
         return maxEdge;
     }
 
-    /** Printed in the reload bar. The directory already carries the namespace, so the label does not. */
+    /** Printed in the reload bar: the directory as the loader spells it, which carries no namespace. */
     @Override
     public String getName() {
         return directory;

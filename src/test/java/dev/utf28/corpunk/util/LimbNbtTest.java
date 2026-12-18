@@ -18,6 +18,7 @@ import java.util.UUID;
 
 import static dev.utf28.corpunk.util.NbtAssert.assertSameDocument;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -56,12 +57,33 @@ class LimbNbtTest {
         assertEquals(expected.attributes().asMap(), actual.attributes().asMap());
         assertEquals(expected.tags(), actual.tags());
         assertEquals(expected.origin(), actual.origin());
+        assertEquals(expected.settledAtMillis(), actual.settledAtMillis());
     }
 
     @Test
     void everyFieldTheInstanceCarriesSurvivesTheTag() {
         LimbInstance original = arm(0.85);
         assertSameLimb(original, LimbNbt.fromNbt(LimbNbt.toNbt(original), ""));
+    }
+
+    /**
+     * The decay baseline is the one field a save may not lose: drop it and the next read re-prices the
+     * whole span the limb already paid for.
+     */
+    @Test
+    void aSettledBaselineSurvivesTheTag() {
+        LimbInstance settled = arm(0.85).withSettledAt(1_700_000_000_000L);
+        CompoundTag tag = LimbNbt.toNbt(settled);
+        assertEquals(1_700_000_000_000L, tag.getLong(LimbNbt.KEY_SETTLED));
+        assertSameLimb(settled, LimbNbt.fromNbt(tag, ""));
+    }
+
+    /** A limb nobody has priced yet must stay byte-identical to the pre-baseline format. */
+    @Test
+    void anUnsettledLimbWritesNoBaselineAtAll() {
+        CompoundTag tag = LimbNbt.toNbt(arm(1.0));
+        assertFalse(tag.contains(LimbNbt.KEY_SETTLED), "the key exists only once something settled the limb");
+        assertEquals(0L, LimbNbt.fromNbt(tag, "").settledAtMillis());
     }
 
     @Test
@@ -143,6 +165,7 @@ class LimbNbtTest {
         assertEquals("corpunk:left_arm", limb.shapeId());
         assertEquals(1.0, limb.vitality(), 1e-9);
         assertEquals(0L, limb.createdGameTime());
+        assertEquals(0L, limb.settledAtMillis(), "an old tag has no baseline, so the first read must create one");
         assertEquals(Origin.unknown(), limb.origin());
         assertEquals(0, limb.attributes().size());
         assertEquals(0, limb.tags().size());

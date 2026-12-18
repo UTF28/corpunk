@@ -25,6 +25,7 @@ public final class LimbDisplay {
     public static final String NAME_PREFIX = "item.corpunk.limb.";
     public static final String ATTRIBUTE_PREFIX = "corpunk.attribute.";
     public static final String STAGE_PREFIX = "corpunk.stage.";
+    public static final String IDENTIFICATION_PREFIX = "corpunk.identification.";
     public static final String TOOLTIP_PREFIX = "corpunk.tooltip.";
 
     public static final String CORPUNK_NAMESPACE = "corpunk";
@@ -81,6 +82,11 @@ public final class LimbDisplay {
         return STAGE_PREFIX + DecayModel.stageOf(vitality).name().toLowerCase(Locale.ROOT);
     }
 
+    /** {@code corpunk.identification.unidentified} / {@code .level_1} / {@code .level_2}. */
+    public static String identificationKey(LimbGeneration.State state) {
+        return IDENTIFICATION_PREFIX + state.name().toLowerCase(Locale.ROOT);
+    }
+
     /** Filled cells track {@code vitality} to the nearest 10%; NaN reads as dead rather than crashing. */
     public static String bar(double vitality) {
         int filled = (int) Math.round(clamp01(vitality) * BAR_CELLS);
@@ -107,9 +113,13 @@ public final class LimbDisplay {
     }
 
     /**
-     * Tooltip body, in reading order: where it came from, how alive it is, what it is worth, and which
-     * volume it will occupy. Lines a player cannot act on are left out - a limb with no origin is
-     * forged by a command, and saying "unknown" twice adds nothing.
+     * Tooltip body, in reading order: where it came from, how alive it is, how far it has been identified,
+     * what it is worth, and which volume it will occupy. Lines a player cannot act on are left out - a limb
+     * with no origin is forged by a command, and saying "unknown" twice adds nothing.
+     *
+     * <p>The identification line sits above the attributes on purpose: on an unidentified limb those numbers
+     * are the anatomy's public base values, and a player comparing them with a neighbour's has to know that
+     * before reading them, not after.
      */
     public static List<Line> tooltip(LimbInstance limb) {
         if (limb == null) return List.of();
@@ -122,6 +132,7 @@ public final class LimbDisplay {
         double vitality = limb.vitality();
         out.add(Line.of(TOOLTIP_PREFIX + "vitality", bar(vitality), percent(vitality)));
         out.add(Line.of(stageKey(vitality)));
+        out.add(Line.of(identificationKey(limb.generation().state())));
         for (Map.Entry<String, Double> entry : limb.attributes().asMap().entrySet()) {
             out.add(Line.of(attributeKey(entry.getKey()), number(entry.getValue())));
         }

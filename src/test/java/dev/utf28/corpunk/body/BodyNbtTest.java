@@ -5,9 +5,12 @@ import dev.utf28.corpunk.core.body.BodySnapshot;
 import dev.utf28.corpunk.core.body.SocketOccupancy;
 import dev.utf28.corpunk.core.limb.BodySocket;
 import dev.utf28.corpunk.core.limb.LimbAttributes;
+import dev.utf28.corpunk.core.limb.LimbGeneration;
 import dev.utf28.corpunk.core.limb.LimbId;
 import dev.utf28.corpunk.core.limb.LimbInstance;
 import dev.utf28.corpunk.core.limb.Origin;
+import dev.utf28.corpunk.core.volume.LimbModification;
+import dev.utf28.corpunk.core.volume.Precision;
 import dev.utf28.corpunk.data.ValidationIssue;
 import dev.utf28.corpunk.registry.ModAttributes;
 import dev.utf28.corpunk.util.LimbNbt;
@@ -106,13 +109,15 @@ class BodyNbtTest {
         body.install(arm(), BodySocket.ARM_L);
 
         CompoundTag tag = BodyNbt.write(body);
-        assertEquals(List.of(BodyNbt.F_ANATOMY, BodyNbt.F_LIMBS, BodyNbt.F_MOD_IDS, BodyNbt.F_REVISION,
-                BodyNbt.F_SOCKETS, BodyNbt.F_VERSION), NbtAssert.sortedKeys(tag));
+        assertEquals(List.of(BodyNbt.F_ANATOMY, BodyNbt.F_LIMBS, BodyNbt.F_MISSING, BodyNbt.F_MOD_IDS,
+                BodyNbt.F_REVISION, BodyNbt.F_SOCKETS, BodyNbt.F_VERSION), NbtAssert.sortedKeys(tag));
         assertEquals(CP.BODY_FORMAT_VERSION, tag.getInt(BodyNbt.F_VERSION));
         assertEquals("corpunk:human", tag.getString(BodyNbt.F_ANATOMY));
         assertEquals(2, tag.getInt(BodyNbt.F_REVISION));
         assertEquals(List.of("head", "torso", "arm_l", "arm_r"), strings(tag.getList(BodyNbt.F_SOCKETS,
                 Tag.TAG_STRING)));
+        assertTrue(tag.getList(BodyNbt.F_MISSING, Tag.TAG_STRING).isEmpty(),
+                "a body nobody operated on has every empty socket still holding its own part");
         ListTag limbs = tag.getList(BodyNbt.F_LIMBS, Tag.TAG_COMPOUND);
         assertEquals(2, limbs.size());
         assertEquals("head", limbs.getCompound(0).getString(BodyNbt.F_SOCKET));
@@ -145,6 +150,30 @@ class BodyNbtTest {
         assertFalse(again.isDirty());
         assertTrue(again.issues().isEmpty(), "a tag this build wrote must not come back complaining: "
                 + again.issues());
+    }
+
+    /**
+     * Mounting a limb must not quietly demote it: the body stores whatever the player handed over, so an
+     * identified limb stays identified across a relog, and the snapshot it points at is still reachable.
+     */
+    @Test
+    void anIdentifiedLimbKeepsItsGenerationWhenItIsMounted() {
+        UUID snapshot = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
+        LimbGeneration generation = LimbGeneration.level1(
+                List.of(new LimbModification(LimbModification.Kind.CUT, Precision.CUBE, new int[]{5}, 1L)),
+                snapshot);
+        LimbInstance identified = arm().withGeneration(generation);
+
+        LimbBody body = LimbBody.fresh(HOST, "corpunk:human", HUMAN);
+        body.install(identified, BodySocket.ARM_L);
+        LimbBody again = LimbBody.load(HOST, "corpunk:human", HUMAN, wrap(BodyNbt.write(body)));
+
+        LimbInstance mounted = again.at(BodySocket.ARM_L);
+        assertNotNull(mounted);
+        assertEquals(generation, mounted.generation());
+        assertEquals(snapshot, mounted.generation().snapshotKey());
+        assertEquals(identified.generation().deltaDigest(), mounted.generation().deltaDigest(),
+                "the derived shape id is named by this digest, so losing it renames the limb's volume");
     }
 
     /** Datagen and the save-diff promise: the same body, written twice, is the same bytes. */
@@ -228,8 +257,7 @@ class BodyNbtTest {
 
     /** The one legacy case: a tag written before {@code V} existed still has to load. */
     @Test
-    void aTagWithoutAVersionFieldReadsAsLegacyAndSaysSo() {
-        CompoundTag tag = document(List.of("head"), List.of(new Placed("head", head())), List.of(), 1);
+    void aTagWithoutAVersionFieldReadsAsLegacyAndSaysSo() {        CompoundTag tag = document(List.of("head"), List.of(new Placed("head", head())), List.of(), 1);
         tag.remove(BodyNbt.F_VERSION);
         List<ValidationIssue> issues = new ArrayList<>();
 
@@ -401,6 +429,43 @@ class BodyNbtTest {
                 "an unknown anatomy in the save does not erase what the pack declares now");
         assertEquals(LimbBody.UNKNOWN_ANATOMY, again.anatomyId(), "the stored id wins over the guess");
         assertTrue(again.graftLimbs().isEmpty(), "nothing was ever credited, so nothing is unloaded");
+    }
+
+    /** A socket whose own part was taken off has to survive a relog, or the host grows its limb back. */
+    @Test
+    void aSocketWhoseOwnPartIsGoneSurvivesTheRoundTrip() {
+        LimbBody body = LimbBody.fresh(HOST, "corpunk:human", HUMAN);
+        body.install(arm(), BodySocket.ARM_L);
+        assertTrue(body.removeNative(BodySocket.TORSO));
+
+        CompoundTag tag = BodyNbt.write(body);
+        assertEquals(List.of("torso"), strings(tag.getList(BodyNbt.F_MISSING, Tag.TAG_STRING)));
+
+        LimbBody again = LimbBody.load(HOST, "corpunk:human", HUMAN, wrap(tag));
+        assertTrue(again.isMissing(BodySocket.TORSO), "an empty socket that was native is a different thing");
+        assertFalse(again.isNative(BodySocket.TORSO));
+        assertTrue(again.isNative(BodySocket.HEAD), "the sockets nobody touched still hold their own part");
+        assertEquals(List.of(arm()), again.limbs());
+        assertTrue(again.issues().isEmpty(), "a tag this build wrote must not come back complaining");
+    }
+
+    /** Version 1 could not tell an operated socket from an untouched one, so it means the latter. */
+    @Test
+    void aVersionOneDocumentReadsEveryEmptySocketAsNative() {
+        CompoundTag tag = document(List.of("head", "torso", "arm_l"),
+                List.of(new Placed("arm_l", arm())), List.of(), 1);
+        tag.putInt(BodyNbt.F_VERSION, 1);
+        List<ValidationIssue> issues = new ArrayList<>();
+
+        BodyNbt.Parsed parsed = BodyNbt.read(wrap(tag), issues);
+
+        assertNotNull(parsed);
+        assertEquals(1, parsed.version());
+        assertTrue(parsed.occupancy().missing().isEmpty());
+        assertTrue(parsed.occupancy().isNative(BodySocket.HEAD));
+        assertTrue(parsed.occupancy().isNative(BodySocket.TORSO));
+        assertFalse(parsed.occupancy().isNative(BodySocket.ARM_L), "the mounted limb is what is there now");
+        assertTrue(issues.isEmpty(), "an old save is not a broken save: " + issues);
     }
 
     private static List<String> strings(ListTag list) {
